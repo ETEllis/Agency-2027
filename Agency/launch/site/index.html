@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="Give a brief to an AI team, follow each handoff and review the finished work. See the 29 recorded events behind the launch film and reuse the team.">
-  <title>Agency · Your intent, multiplied.</title>
-  <link rel="canonical" href="https://etellis.github.io/Agency/">
+  <meta name="description" content="An open-source AI office for travel creators and freelancers. Turn field notes into a YouTube outline, a travel guide or an update for a sponsor.">
+  <title>Agency · The office you take with you.</title>
+  <link rel="canonical" href="https://etellis.github.io/Agency-2027/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Agency · Your intent, multiplied.">
-  <meta property="og:description" content="Watch the film that six Agency roles helped make. Replay their work, then take the team home.">
-  <meta property="og:url" content="https://etellis.github.io/Agency/">
-  <meta property="og:image" content="https://etellis.github.io/Agency/assets/share.jpg">
+  <meta property="og:title" content="Agency · The office you take with you.">
+  <meta property="og:description" content="Write a brief on the ferry home. Take it to your AI team and see what happens between the first note and the final cut.">
+  <meta property="og:url" content="https://etellis.github.io/Agency-2027/">
+  <meta property="og:image" content="https://etellis.github.io/Agency-2027/assets/share.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Agency’s launch page with its signature lettering and a galaxy through the window.">
@@ -35,11 +35,12 @@
       <a class="word" href="#top" aria-label="Agency home">Agency</a>
       <nav id="site-links" class="glass" aria-label="Main">
         <a class="compact-link" href="#film">Film</a>
+        <a href="#field-notes">Field notes</a>
         <a href="#office">Office</a>
         <a href="#credits">Credits</a>
         <a href="#record">Replay</a>
         <a class="compact-link" href="#get">Get started</a>
-        <a href="https://github.com/ETEllis/Agency">GitHub</a>
+        <a href="https://github.com/ETEllis/Agency-2027#readme">GitHub</a>
       </nav>
       <div class="head-actions">
         <label class="day-key glass" title="Appearance">
@@ -55,8 +56,8 @@
     </header>
     <section class="first" id="film" aria-labelledby="premise">
       <div class="lead">
-        <h1 id="premise">I wanted <br>more agency<br>in 2027.</h1>
-        <p>So I started one.</p>
+        <h1 id="premise">The office <br>you take <br>with you.</h1>
+        <p>Turn notes from the road into a YouTube outline, a travel guide or a sponsor update with your AI team.</p>
         <button id="play" type="button" aria-haspopup="dialog"><span class="start"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M4 2Q4 0 6 1L17 8Q18 9 17 10L6 17Q4 18 4 16Z"/></svg></span>Watch the film <span class="runtime">0:52</span></button>
         <noscript><a href="assets/Agency-hero-wide.mp4">Play the film</a></noscript>
       </div>
@@ -67,18 +68,47 @@
         </button>
       </div>
     </section>
-    <div class="footline"><p>Your intent, multiplied.</p><a href="#office">Inside the office <span>↓</span></a></div>
+    <div class="footline"><p>Your intent, multiplied.</p><a href="#field-notes">Try field notes <span>↓</span></a></div>
   </div>
   <main>
+    <section id="field-notes" class="crossing" aria-labelledby="notes-title">
+      <img src="assets/Anafi.jpg" id="crossing-view" loading="lazy" decoding="async" alt="A camera and an iced coffee at the rail of a ferry approaching Anafi.">
+      <div class="wrap">
+        <div class="view-finder glass switcher" role="group" aria-label="View from the desk">
+          <button type="button" aria-pressed="true" data-scene="Anafi" aria-controls="crossing-view">Anafi</button>
+          <button type="button" aria-pressed="false" data-scene="Seoul" aria-controls="crossing-view">Seoul</button>
+        </div>
+        <div class="desk">
+          <div class="notebook">
+            <button id="grip" type="button" title="Drag to move, tap to reset" aria-label="Reset field notes position. Drag or use arrow keys to move."></button>
+            <h2 id="notes-title">Field notes</h2>
+            <p>Edit this example, then copy the brief into Agency. Your notes stay in this tab.</p>
+            <label class="page">
+              <span>On the ferry home</span>
+              <textarea id="notes" rows="4" autocomplete="off" spellcheck="false">Anafi. We filmed the empty beach, but the best moment was breakfast with the baker. Check her name and ask before we use the audio.</textarea>
+            </label>
+            <div class="note-actions">
+              <select id="assignment" aria-label="Brief format">
+                <option value="episode">YouTube outline</option>
+                <option value="guide">Travel guide</option>
+                <option value="sponsor">Sponsor update</option>
+              </select>
+              <button class="key small amber" type="button" id="copy-brief" aria-live="polite">Copy brief</button>
+            </div>
+            <textarea id="manual-brief" rows="5" readonly hidden aria-label="Select this brief and copy it into Agency"></textarea>
+          </div>
+        </div>
+      </div>
+    </section>
     <section class="wrap tour" id="office" aria-labelledby="office-title">
-      <h2 id="office-title">Give the brief once.</h2>
-      <p class="spiel">Talk to the Director. Pick a pair or a whole team. When someone flags a problem, follow the handoff back to the moment it happened.</p>
+      <h2 id="office-title">From field notes to first cut.</h2>
+      <p class="spiel">Paste your brief into Agency and choose Launch. Follow the writer’s draft, see what the fact-checker flagged and decide what makes the cut.</p>
       <div class="tour-tools">
         <div class="glass switcher" role="group" aria-label="Office views">
           <button type="button" data-view="office" aria-pressed="true" aria-controls="office-view">Brief</button>
           <button type="button" data-view="checkout" aria-pressed="false" aria-controls="office-view">Team &amp; time</button>
         </div>
-        <a href="https://github.com/ETEllis/Agency/blob/main/docs/STUDIO_SETUP.md">Setup guide ↗</a>
+        <a href="https://github.com/ETEllis/Agency-2027/blob/main/Agency/docs/STUDIO_SETUP.md">Setup guide ↗</a>
       </div>
       <figure id="office-view">
         <a id="office-full" href="assets/office-light.jpg" target="_blank" rel="noopener" aria-label="Open the full-size office view in a new tab"><img id="office-shot" loading="lazy" decoding="async" src="assets/office-light.jpg" alt="The Agency office with a blank brief, a handset and a team picker."></a>
@@ -87,9 +117,8 @@
     </section>
     <section id="credits" class="credits">
       <div class="wrap">
-        <div class="headline"><h2>Meet my launch team.</h2><a class="key amber use" href="#get">Use this team <span>↓</span></a></div>
-        <p class="spiel">Every January I make a list. Then I give it to the same person who ran out of time last year.</p>
-        <p class="spiel">This year, I gave him a team.</p>
+        <div class="headline"><h2>Meet the team behind the film.</h2><a class="key amber use" href="#get">Use this team <span>↓</span></a></div>
+        <p class="spiel">The same six roles took on our launch film. Pick a credit to see the suggestion, the argument or the edit behind it.</p>
         <div class="people">
           <div id="roles" role="group" aria-label="Six campaign contributors"></div>
           <div class="quote" aria-live="polite" aria-atomic="true">
@@ -121,19 +150,19 @@
     </section>
     <section class="get" id="get">
       <div class="wrap">
-        <h2>Now make it yours.</h2>
+        <h2>Take the team with you.</h2>
         <p class="spiel">Switch agents. Keep the work, decisions, permissions, and momentum.</p>
         <div class="downloads">
-          <a class="key" data-source href="https://github.com/ETEllis/Agency#run-agency">Build from source <span>↗</span></a>
+          <a class="key" data-source href="https://github.com/ETEllis/Agency-2027#run-agency">Build from source <span>↗</span></a>
           <a class="key" data-package hidden href="downloads/Agency-Mac.zip" download>Download <span class="word">Agency</span> <span>↓</span></a>
           <a class="key glass" href="launch-team.json" download="Agency-launch-team.json">Save the team ↓</a>
         </div>
         <div class="run-block" data-source>
           <p class="smallprint">Have <a href="https://go.dev/dl/">Go 1.24+</a> and Git? Run these commands in Terminal. Your browser opens a fresh brief with the six launch roles selected.</p>
-          <div class="commands"><pre tabindex="0" aria-label="Start Agency locally"><code id="run-code">git clone https://github.com/ETEllis/Agency.git agency-office
-cd agency-office
+          <div class="commands"><pre tabindex="0" aria-label="Start Agency locally"><code id="run-code">git clone https://github.com/ETEllis/Agency-2027.git
+cd Agency-2027/Agency
 go run . studio serve --open --team launch --site "$PWD/launch/site"</code></pre><button class="glass" id="copy-start" type="button" aria-live="polite">Copy commands</button></div>
-          <div class="guide-links"><a href="https://github.com/ETEllis/Agency/blob/main/docs/STUDIO_SETUP.md">Models &amp; voice ↗</a><a href="https://github.com/ETEllis/Agency/blob/main/docs/STUDIO_APPLE.md">Mac, iPhone &amp; iPad ↗</a><a href="https://github.com/ETEllis/Agency/blob/main/docs/STUDIO_ANDROID.md">Android ↗</a></div>
+          <div class="guide-links"><a href="https://github.com/ETEllis/Agency-2027/blob/main/Agency/docs/STUDIO_SETUP.md">Models &amp; voice ↗</a><a href="https://github.com/ETEllis/Agency-2027/blob/main/Agency/docs/STUDIO_APPLE.md">Mac, iPhone &amp; iPad ↗</a><a href="https://github.com/ETEllis/Agency-2027/blob/main/Agency/docs/STUDIO_ANDROID.md">Android ↗</a></div>
         </div>
         <p class="smallprint" data-package hidden>Review build for Apple silicon and macOS 27. Unzip it and open <b>Start Agency.command</b>. The six roles will be selected. Choose your model, check access and give them a different assignment.</p>
         <p class="smallprint">Already running Agency? <a class="use" href="http://127.0.0.1:7463/?team=launch">Open the team in your local office ↗</a> Only the roles and routes come with you. Your conversations and keys stay private.</p>
@@ -143,7 +172,7 @@ go run . studio serve --open --team launch --site "$PWD/launch/site"</code></pre
   </main>
   <footer class="wrap">
     <a class="word" href="#top" aria-label="Agency home">Agency</a>
-    <a href="https://github.com/ETEllis/Agency">GitHub ↗</a>
+    <a href="https://github.com/ETEllis/Agency-2027#readme">GitHub ↗</a>
     <a href="#top">Back to top ↑</a>
   </footer>
   <dialog id="theater" aria-label="The agency behind the ad">

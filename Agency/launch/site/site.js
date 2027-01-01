@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const { credits, replay } = production;
 const { events } = replay;
 const names = new Map(credits.map((c) => [c.id, c.name]));
-const notes = [
+const creditNotes = [
   'The list became the opening credits. The founder had been doing every job in them.',
   'Four lines, one punchline. Count the words in the original draft using the file below.',
   'Keep the roles still. Let the column of “Me”s leave the frame.',
@@ -175,7 +175,7 @@ function credit(n) {
   const entry = credits[n];
   $('by').textContent = entry.name + '   /   ' + entry.title;
   $('quote').textContent = '“' + entry.quote + '”';
-  $('note').textContent = notes[n];
+  $('note').textContent = creditNotes[n];
   $('source').textContent = 'File · ' + entry.proof.slice(0, 10);
   $('source').title = 'SHA-256 ' + entry.proof;
   for (const [i, button] of [...$('roles').children].entries()) button.setAttribute('aria-pressed', i === n);
@@ -248,7 +248,7 @@ showDownload().catch(() => {
 // link is a deliberate user action and carries no credentials.
 const menuKey = $('menu-key');
 const siteLinks = $('site-links');
-const compactMenu = matchMedia('(max-width: 820px)');
+const compactMenu = matchMedia('(max-width: 880px)');
 function menu(open) {
   menuKey.setAttribute('aria-expanded', String(open));
   menuKey.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
@@ -324,3 +324,90 @@ function watchLink() {
 }
 window.addEventListener('hashchange', watchLink);
 watchLink();
+
+// This page only prepares a brief. Notes never enter a URL, an API call or storage.
+function setupFieldNotes() {
+  const notes = $('notes');
+  const assignment = $('assignment');
+  const copyBrief = $('copy-brief');
+  const manualBrief = $('manual-brief');
+  const directions = {
+    episode: 'Outline a YouTube travel episode in five scenes. Open with the strongest moment. Give each scene a shot, a line of narration and an edit cue. List missing footage separately.',
+    guide: 'Write a compact travel guide. Start with a specific moment, then tell a visitor what to do, how to get there and what to check before leaving.',
+    sponsor: 'Draft a short update to a sponsor. Separate what we filmed from what is still planned. End with one clear request. Never invent a product claim or promise a delivery date.',
+  };
+  let copiedTimer;
+  function resetBrief() {
+    clearTimeout(copiedTimer);
+    manualBrief.hidden = true;
+    manualBrief.value = '';
+    copyBrief.disabled = !notes.value.trim();
+    copyBrief.textContent = 'Copy brief';
+  }
+  notes.addEventListener('input', resetBrief);
+  assignment.addEventListener('change', resetBrief);
+  copyBrief.addEventListener('click', async () => {
+    clearTimeout(copiedTimer);
+    const brief = directions[assignment.value] + '\nUse only my notes. Flag missing facts, permissions and names to verify. Keep this as a draft.\n\n' + notes.value.trim();
+    try {
+      await navigator.clipboard.writeText(brief);
+      manualBrief.hidden = true;
+      copyBrief.textContent = 'Copied';
+      copiedTimer = setTimeout(resetBrief, 2500);
+    } catch {
+      manualBrief.value = brief;
+      manualBrief.hidden = false;
+      manualBrief.focus();
+      manualBrief.select();
+      copyBrief.textContent = 'Select and copy';
+    }
+  });
+
+  const viewFinder = document.querySelectorAll('[data-scene]');
+  const windowView = $('crossing-view');
+  const daylight = windowView.alt;
+  viewFinder.forEach(button => button.addEventListener('click', () => {
+    const city = button.dataset.scene;
+    windowView.src = 'assets/' + city + '.jpg';
+    windowView.alt = city === 'Anafi' ? daylight : 'Seoul at night, with bridge lights reflected in the Han River.';
+    viewFinder.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  }));
+
+  // Only the grip captures a pointer. Editing and scrolling work normally.
+  const desk = document.querySelector('.desk');
+  const notebook = document.querySelector('.notebook');
+  const grip = $('grip');
+  let x = 0, y = 0, press;
+  function moveNotes(left, top) {
+    x = Math.max(0, Math.min(left, desk.clientWidth - notebook.offsetWidth));
+    const limit = Math.max(0, (desk.clientHeight - notebook.offsetHeight) / 2);
+    y = Math.max(-limit, Math.min(top, limit));
+    notebook.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+  }
+  const fitNotes = new ResizeObserver(() => moveNotes(x, y));
+  fitNotes.observe(desk);
+  fitNotes.observe(notebook);
+  grip.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    grip.setPointerCapture(e.pointerId);
+    press = { x: e.clientX, y: e.clientY, left: x, top: y };
+  });
+  grip.addEventListener('pointermove', e => {
+    if (!press || !grip.hasPointerCapture(e.pointerId)) return;
+    const dx = e.clientX - press.x, dy = e.clientY - press.y;
+    if (Math.hypot(dx, dy) > 4) press.moved = true;
+    if (press.moved) moveNotes(press.left + dx, press.top + dy);
+  });
+  grip.addEventListener('click', e => {
+    if (!e.detail || !press?.moved) moveNotes(0, 0);
+    press = undefined;
+  });
+  grip.addEventListener('keydown', e => {
+    const step = { ArrowRight: [32, 0], ArrowLeft: [-32, 0], ArrowUp: [0, -32], ArrowDown: [0, 32] }[e.key];
+    if (step) {
+      e.preventDefault();
+      moveNotes(x + step[0], y + step[1]);
+    }
+  });
+}
+setupFieldNotes();
