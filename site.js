@@ -1,0 +1,413 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const { credits, replay } = production;
+const { events } = replay;
+const names = new Map(credits.map((c) => [c.id, c.name]));
+const creditNotes = [
+  'The list became the opening credits. The founder had been doing every job in them.',
+  'Four lines, one punchline. Count the words in the original draft using the file below.',
+  'Keep the roles still. Let the column of “Me”s leave the frame.',
+  'The producer insisted on a real destination for the final credit. Try the app link or download the preset.',
+  'The editor chose a quiet reveal over a montage. The assignment sits still long enough to read.',
+  'The checker flagged an unsupported claim. We then opened the actual preset and confirmed a fresh, empty brief.',
+];
+const labels = Object.fromEntries([
+  ['director.lead', 'Office Director'],
+  ['owner', 'Operator'],
+  ['participant', 'Participant'],
+  ['system', 'Office'],
+  ...names,
+]);
+const pretty = {
+  start: 'Assignment',
+  route: 'Handoff',
+  evidence: 'Evidence',
+  working: 'Work started',
+  artifact: 'File saved',
+  message: 'Editorial note',
+  decision: 'Review requested',
+  approval: 'Decision recorded',
+  complete: 'Complete',
+};
+const who = (e) => (labels[e.actor] || 'Office') + (e.target ? ' → ' + (labels[e.target] || 'Operator') : '');
+const media = $('hero');
+const theater = $('theater');
+function playFrom(time) {
+  stop();
+  const shape = matchMedia('(orientation: portrait)').matches ? 'vertical' : 'wide';
+  const clip = 'assets/Agency-hero-' + shape;
+  if (!media.currentSrc.endsWith(clip + '.mp4')) {
+    media.poster = 'assets/poster' + (shape === 'vertical' ? '-vertical' : '') + '.jpg';
+    media.querySelector('track').src = clip + '.vtt';
+    media.src = clip + '.mp4';
+  }
+  if (!theater.open) theater.showModal();
+  media.controls = true;
+  media.currentTime = time;
+  media.play().catch(() => media.focus());
+}
+$('play').onclick = () => playFrom(0);
+$('founder-edit').onclick = () => playFrom(25);
+$('close').onclick = () => theater.close();
+$('after').onclick = () => theater.close();
+theater.addEventListener('close', () => {
+  media.pause();
+  if (location.hash === '#watch') history.replaceState(null, '', location.pathname + location.search);
+});
+theater.addEventListener('click', (e) => {
+  if (e.target === theater) theater.close();
+});
+media.addEventListener('ended', () => $('after').focus());
+const svgNS = 'http://www.w3.org/2000/svg';
+function svg(tag, props, text = '') {
+  const el = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(props)) el.setAttribute(k, v);
+  if (text) el.textContent = text;
+  $('chart').append(el);
+  return el;
+}
+const ids = [...names.keys(), 'office'];
+const palette = ids.map((_, i) => 'var(--lane-' + i + ')');
+const row = (actor) => Math.max(0, ids.indexOf(names.has(actor) ? actor : 'office'));
+const y = (i) => 36 + i * 53;
+const x = (i) => 204 + (784 * i) / (events.length - 1);
+ids.forEach((id, i) => {
+  svg(
+    'text',
+    { x: 4, y: y(i) + 7, fill: 'currentColor', 'font-size': 22, 'font-family': 'Instrument Sans, sans-serif' },
+    names.get(id) || 'Office',
+  );
+  svg('line', { x1: 191, x2: 1004, y1: y(i), y2: y(i), stroke: palette[i], opacity: 0.23, 'stroke-width': 2 });
+});
+events.forEach((e, i) => {
+  const a = row(e.actor);
+  if (e.target && a !== row(e.target)) {
+    const b = row(e.target);
+    svg('path', {
+      d:
+        'M' +
+        x(i) +
+        ' ' +
+        y(a) +
+        ' C ' +
+        (x(i) + 18) +
+        ' ' +
+        y(a) +
+        ' ' +
+        (x(i) - 18) +
+        ' ' +
+        y(b) +
+        ' ' +
+        x(i) +
+        ' ' +
+        y(b),
+      stroke: palette[a],
+      fill: 'none',
+      'stroke-width': 2.8,
+      opacity: 0.65,
+    });
+    svg('circle', { cx: x(i), cy: y(b), r: 5, fill: palette[b] });
+  }
+  svg('circle', {
+    cx: x(i),
+    cy: y(a),
+    r: e.proof ? 10 : 6,
+    stroke: palette[a],
+    fill: e.proof ? palette[a] : 'var(--chart)',
+    'stroke-width': 3,
+  });
+  const li = document.createElement('li');
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = (pretty[e.kind] || e.kind) + ' · ' + who(e);
+  b.onclick = () => {
+    stop();
+    select(i);
+    $('seek').focus();
+  };
+  li.append(b);
+  $('list').append(li);
+});
+const ruler = svg('line', {
+  y1: 8,
+  y2: 384,
+  stroke: 'currentColor',
+  'stroke-dasharray': '5 6',
+  'stroke-width': 2,
+});
+const halo = svg('circle', { r: 16, stroke: 'currentColor', 'stroke-width': 3, fill: 'none' });
+$('seek').max = events.length;
+let timer,
+  idx = 0,
+  activeCredit = 1;
+const stop = () => {
+  clearInterval(timer);
+  timer = null;
+  $('toggle').textContent = 'Play replay';
+};
+function select(i) {
+  const e = events[i];
+  idx = i;
+  ruler.setAttribute('x1', x(i));
+  ruler.setAttribute('x2', x(i));
+  halo.setAttribute('cx', x(i));
+  halo.setAttribute('cy', y(row(e.actor)));
+  $('clock').textContent =
+    new Date(Date.parse(replay.started) + e.ms).toISOString().slice(11, 19) + ' UTC · ' + e.progress + '%';
+  $('event').textContent = pretty[e.kind] || e.kind;
+  $('who').textContent = who(e);
+  $('receipt').textContent = e.proof
+    ? 'SHA-256 · ' + e.proof.slice(0, 18) + '…'
+    : e.kind === 'decision'
+      ? 'Distribution requires separate approval.'
+      : e.kind === 'message'
+        ? 'The operator checked the copy against its source.'
+        : 'Recorded in the office ledger.';
+  $('num').textContent = i + 1 + ' / ' + events.length;
+  $('seek').value = i + 1;
+  $('seek').setAttribute(
+    'aria-valuetext',
+    'Event ' + (i + 1) + ' of ' + events.length + '. ' + $('event').textContent + '. ' + who(e),
+  );
+}
+function credit(n) {
+  activeCredit = n;
+  const entry = credits[n];
+  $('by').textContent = entry.name + '   /   ' + entry.title;
+  $('quote').textContent = '“' + entry.quote + '”';
+  $('note').textContent = creditNotes[n];
+  $('source').textContent = 'File · ' + entry.proof.slice(0, 10);
+  $('source').title = 'SHA-256 ' + entry.proof;
+  for (const [i, button] of [...$('roles').children].entries()) button.setAttribute('aria-pressed', i === n);
+  stop();
+  select(entry.index - 1);
+}
+credits.forEach((entry, n) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  const count = document.createElement('img');
+  count.width = 45;
+  count.height = 45;
+  count.alt = '';
+  count.src = 'assets/crew-' + (n + 1) + '.svg';
+  const arrow = document.createElement('span');
+  arrow.className = 'arrow';
+  arrow.textContent = '↗';
+  arrow.setAttribute('aria-hidden', 'true');
+  b.append(count, entry.name, arrow);
+  b.onclick = () => credit(n);
+  $('roles').append(b);
+});
+$('seek').oninput = (ev) => {
+  stop();
+  select(Number(ev.target.value) - 1);
+};
+$('jump').onclick = () => credit(activeCredit);
+$('toggle').onclick = () => {
+  if (timer) {
+    stop();
+    return;
+  }
+  if (idx === events.length - 1 || $('toggle').dataset.started !== 'yes') select(0);
+  $('toggle').dataset.started = 'yes';
+  $('toggle').textContent = 'Pause';
+  timer = setInterval(() => {
+    select(idx + 1);
+    if (idx === events.length - 1) stop();
+  }, 640);
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stop();
+});
+if (
+  ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) &&
+  location.pathname.startsWith('/launch/')
+) {
+  document.querySelectorAll('.use').forEach((el) => (el.href = '/?team=launch'));
+}
+credit(1);
+
+// An ordinary checkout serves the campaign without distributing a binary.
+// Only offer the packaged download if the archive and its digest are present.
+async function showDownload() {
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || !location.pathname.startsWith('/launch/')) return;
+  const options = { cache: 'no-store', redirect: 'error', credentials: 'omit' };
+  const manifest = await fetch('downloads/SHA256SUMS', options);
+  if (!manifest.ok || !/^[a-f0-9]{64} [ *]Agency-Mac\.zip$/m.test(await manifest.text())) return;
+  const archive = await fetch('downloads/Agency-Mac.zip', { ...options, method: 'HEAD' });
+  if (!archive.ok || archive.headers.get('content-type')?.includes('text/html')) return;
+  document.querySelectorAll('[data-source]').forEach((el) => (el.hidden = true));
+  document.querySelectorAll('[data-package]').forEach((el) => (el.hidden = false));
+  $('get-link').textContent = 'Download';
+}
+showDownload().catch(() => {
+  /* Keep the source guide available offline. */
+});
+
+// The public page never contacts a visitor’s local office. The local team
+// link is a deliberate user action and carries no credentials.
+const menuKey = $('menu-key');
+const siteLinks = $('site-links');
+const compactMenu = matchMedia('(max-width: 880px)');
+function menu(open) {
+  menuKey.setAttribute('aria-expanded', String(open));
+  menuKey.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+  siteLinks.toggleAttribute('data-open', open);
+}
+menuKey.addEventListener('click', () => {
+  const open = menuKey.getAttribute('aria-expanded') !== 'true';
+  menu(open);
+  if (open) siteLinks.querySelector('a').focus({ preventScroll: true });
+});
+compactMenu.addEventListener('change', () => menu(false));
+document.addEventListener('click', (event) => {
+  if (!menuKey.contains(event.target)) menu(false);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && siteLinks.hasAttribute('data-open')) {
+    menu(false);
+    menuKey.focus();
+  }
+});
+document.addEventListener('focusin', (event) => {
+  if (!siteLinks.contains(event.target) && !menuKey.contains(event.target)) menu(false);
+});
+
+const officeScreens = {
+  office: ['jpg', 'The Agency office with a blank brief, a handset and a team picker.',
+    'Start with one Director, choose from twelve presets, or bring your own team.'],
+  checkout: ['png', 'Tester flags the two discounts at the same point on the team map and the timeline.',
+    'A one-dollar mistake sends the checkout test back to 27%. Both views show the same handoff.'],
+};
+let currentView = 'office';
+function presentOffice() {
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  const [ext, alt, caption] = officeScreens[currentView];
+  $('office-shot').src = 'assets/' + currentView + '-' + theme + '.' + ext;
+  $('office-shot').alt = alt;
+  $('office-full').href = $('office-shot').src;
+  $('office-caption').textContent = caption;
+}
+const views = document.querySelectorAll('[data-view]');
+views.forEach((node) => node.addEventListener('click', () => {
+  currentView = node.dataset.view;
+  views.forEach((item) => item.setAttribute('aria-pressed', String(item === node)));
+  presentOffice();
+}));
+new MutationObserver(presentOffice).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+presentOffice();
+
+let resetCopy;
+$('copy-start').addEventListener('click', async () => {
+  const code = $('run-code');
+  const control = $('copy-start');
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+    control.textContent = 'Copied';
+  } catch {
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    control.textContent = 'Select and copy';
+  }
+  clearTimeout(resetCopy);
+  resetCopy = setTimeout(() => { control.textContent = 'Copy commands'; }, 2500);
+});
+
+function watchLink() {
+  if (location.hash === '#watch') {
+    media.muted = true;
+    playFrom(0);
+  }
+}
+window.addEventListener('hashchange', watchLink);
+watchLink();
+
+// This page only prepares a brief. Notes never enter a URL, an API call or storage.
+function setupFieldNotes() {
+  const notes = $('notes');
+  const assignment = $('assignment');
+  const copyBrief = $('copy-brief');
+  const manualBrief = $('manual-brief');
+  const directions = {
+    episode: 'Outline a YouTube travel episode in five scenes. Open with the strongest moment. Give each scene a shot, a line of narration and an edit cue. List missing footage separately.',
+    guide: 'Write a compact travel guide. Start with a specific moment, then tell a visitor what to do, how to get there and what to check before leaving.',
+    sponsor: 'Draft a short update to a sponsor. Separate what we filmed from what is still planned. End with one clear request. Never invent a product claim or promise a delivery date.',
+  };
+  let copiedTimer;
+  function resetBrief() {
+    clearTimeout(copiedTimer);
+    manualBrief.hidden = true;
+    manualBrief.value = '';
+    copyBrief.disabled = !notes.value.trim();
+    copyBrief.textContent = 'Copy brief';
+  }
+  notes.addEventListener('input', resetBrief);
+  assignment.addEventListener('change', resetBrief);
+  copyBrief.addEventListener('click', async () => {
+    clearTimeout(copiedTimer);
+    const brief = directions[assignment.value] + '\nUse only my notes. Flag missing facts, permissions and names to verify. Keep this as a draft.\n\n' + notes.value.trim();
+    try {
+      await navigator.clipboard.writeText(brief);
+      manualBrief.hidden = true;
+      copyBrief.textContent = 'Copied';
+      copiedTimer = setTimeout(resetBrief, 2500);
+    } catch {
+      manualBrief.value = brief;
+      manualBrief.hidden = false;
+      manualBrief.focus();
+      manualBrief.select();
+      copyBrief.textContent = 'Select and copy';
+    }
+  });
+
+  const viewFinder = document.querySelectorAll('[data-scene]');
+  const windowView = $('crossing-view');
+  const daylight = windowView.alt;
+  viewFinder.forEach(button => button.addEventListener('click', () => {
+    const city = button.dataset.scene;
+    windowView.src = 'assets/' + city + '.jpg';
+    windowView.alt = city === 'Anafi' ? daylight : 'Seoul at night, with bridge lights reflected in the Han River.';
+    viewFinder.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+  }));
+
+  // Only the grip captures a pointer. Editing and scrolling work normally.
+  const desk = document.querySelector('.desk');
+  const notebook = document.querySelector('.notebook');
+  const grip = $('grip');
+  let x = 0, y = 0, press;
+  function moveNotes(left, top) {
+    x = Math.max(0, Math.min(left, desk.clientWidth - notebook.offsetWidth));
+    const limit = Math.max(0, (desk.clientHeight - notebook.offsetHeight) / 2);
+    y = Math.max(-limit, Math.min(top, limit));
+    notebook.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+  }
+  const fitNotes = new ResizeObserver(() => moveNotes(x, y));
+  fitNotes.observe(desk);
+  fitNotes.observe(notebook);
+  grip.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    grip.setPointerCapture(e.pointerId);
+    press = { x: e.clientX, y: e.clientY, left: x, top: y };
+  });
+  grip.addEventListener('pointermove', e => {
+    if (!press || !grip.hasPointerCapture(e.pointerId)) return;
+    const dx = e.clientX - press.x, dy = e.clientY - press.y;
+    if (Math.hypot(dx, dy) > 4) press.moved = true;
+    if (press.moved) moveNotes(press.left + dx, press.top + dy);
+  });
+  grip.addEventListener('click', e => {
+    if (!e.detail || !press?.moved) moveNotes(0, 0);
+    press = undefined;
+  });
+  grip.addEventListener('keydown', e => {
+    const step = { ArrowRight: [32, 0], ArrowLeft: [-32, 0], ArrowUp: [0, -32], ArrowDown: [0, 32] }[e.key];
+    if (step) {
+      e.preventDefault();
+      moveNotes(x + step[0], y + step[1]);
+    }
+  });
+}
+setupFieldNotes();
