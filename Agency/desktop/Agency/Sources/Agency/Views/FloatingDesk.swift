@@ -18,7 +18,10 @@ struct FloatingDeskLayout {
     }
 
     let horizontal, vertical: Axis
-    let gripHeight, scrollHeight: CGFloat
+    let scrollHeight: CGFloat
+    let scrolls: Bool
+
+    var canMove: Bool { horizontal.travel > 0 || vertical.travel > 0 }
 
     init(viewport: CGSize, width: CGFloat, contentHeight: CGFloat, leading: CGFloat, top: CGFloat?) {
         let dx = max(0, viewport.width - width)
@@ -27,13 +30,80 @@ struct FloatingDeskLayout {
         let room = max(1, viewport.height - 2 * inset)
         let height = max(1, contentHeight)
         horizontal = Axis(inset: side, travel: dx - 2 * side, home: leading)
-        // In a very small tile the whole desk is a scroll view. Don't reserve
-        // space for a grip if there's nowhere to put the desk.
-        gripHeight = room >= 140 && (horizontal.travel >= 12 || room - height >= 56) ? 44 : 0
-        scrollHeight = min(height, room - gripHeight)
-        let remaining = max(0, room - gripHeight - scrollHeight)
+        scrollHeight = min(height, room)
+        scrolls = height > room
+        let remaining = room - scrollHeight
         vertical = Axis(inset: inset, travel: remaining, home: top ?? (inset + remaining / 2))
     }
+
+    // Decide once, before the finger changes direction. A vertical scroll in a
+    // short window must never turn into a sideways drag halfway down the list.
+    func takesDrag(startingWith delta: CGSize) -> Bool {
+        canMove && (!scrolls || abs(delta.width) > abs(delta.height))
+    }
+}
+
+struct DeskPosition: Equatable {
+    var x, y: Double?
+
+    func moved(in layout: FloatingDeskLayout, by delta: CGSize) -> Self {
+        DeskPosition(x: layout.horizontal.moved(x, by: delta.width),
+                     y: layout.vertical.moved(y, by: delta.height))
+    }
+}
+
+/// Keep a scroll locked to its original direction until it ends or is cancelled.
+struct DeskStroke {
+    private(set) var moving: Bool?
+    private(set) var offset = CGSize.zero
+
+    mutating func track(_ delta: CGSize, in layout: FloatingDeskLayout) {
+        if moving == nil { moving = layout.takesDrag(startingWith: delta) }
+        if moving == true { offset = delta }
+    }
+}
+
+/// Resolve control bounds in the desk's own coordinates. Anchors follow changes
+/// in type size, keyboard and layout without keeping a second copy of any frame.
+private struct DeskTarget {
+    let bounds: Anchor<CGRect>
+    let focusBlankBrief: (@MainActor () -> Void)?
+}
+
+private struct DeskTargets: PreferenceKey {
+    static var defaultValue: [DeskTarget] { [] }
+    static func reduce(value: inout [DeskTarget], nextValue: () -> [DeskTarget]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+extension View {
+    func deskControl(focusBlankBrief: (@MainActor () -> Void)? = nil) -> some View {
+        anchorPreference(key: DeskTargets.self, value: .bounds) {
+            [DeskTarget(bounds: $0, focusBlankBrief: focusBlankBrief)]
+        }
+    }
+}
+
+/// A cutout passes gestures through to the actual SwiftUI control, including
+/// text selection, long presses, menus and the horizontally scrolling team row.
+struct DeskSurface: Shape {
+    let controls: [CGRect]
+    func path(in rect: CGRect) -> Path {
+        var holes = Path()
+        holes.addRects(controls)
+        return Path(rect).subtracting(holes)
+    }
+}
+
+private struct DeskMovement {
+    let layout: FloatingDeskLayout
+    let move: @MainActor (CGSize) -> Void
+    let reset: @MainActor () -> Void
+}
+
+private extension EnvironmentValues {
+    @Entry var deskMovement: DeskMovement?
 }
 
 struct FloatingDesk<Content: View>: View {
@@ -45,124 +115,143 @@ struct FloatingDesk<Content: View>: View {
     @ViewBuilder let content: Content
 
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @SceneStorage("agency.office.desk.x") private var x: Double?
-    @SceneStorage("agency.office.desk.y") private var y: Double?
+    @SceneStorage("agency.office.desk.x") private var savedX: Double?
+    @SceneStorage("agency.office.desk.y") private var savedY: Double?
     @State private var contentHeight: CGFloat?
-    @GestureState private var drag = CGSize.zero
+    @State private var placement: DeskPosition?
+    @State private var stroke = DeskStroke()
+    @GestureState private var touching = false
+
+    // Scene storage updates each key separately. Use a single immediate value
+    // for rendering so neither coordinate jumps back on release.
+    private var position: DeskPosition { placement ?? DeskPosition(x: savedX, y: savedY) }
 
     var body: some View {
         let height = contentHeight ?? viewport.height
         let layout = FloatingDeskLayout(viewport: viewport, width: width, contentHeight: height,
                                         leading: leading, top: top)
-        VStack(spacing: 0) {
-            if layout.gripHeight > 0 {
-                HStack(spacing: 0) {
-                    Color.clear.frame(width: 44, height: 1).allowsHitTesting(false)
-                    grip(layout)
-                    ViewFinder()
+        ScrollView(layout.scrolls ? .vertical : []) {
+            content
+                .environment(\.deskMovement, DeskMovement(layout: layout, move: { move(layout, by: $0) }, reset: reset))
+                .frame(width: width, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { contentHeight = $0 }
+                .overlayPreferenceValue(DeskTargets.self) { targets in
+                    GeometryReader { proxy in
+                        let controls = targets.compactMap { $0.focusBlankBrief == nil ? proxy[$0.bounds] : nil }
+                        Color.clear
+                            .contentShape(DeskSurface(controls: controls))
+                            .simultaneousGesture(dragDesk(layout), isEnabled: layout.canMove)
+                            .onTapGesture(count: 2, perform: reset)
+                            .onTapGesture { point in
+                                targets.first { $0.focusBlankBrief != nil && proxy[$0.bounds].contains(point) }?.focusBlankBrief?()
+                            }
+                            .accessibilityHidden(true)
+                    }
                 }
-            }
-            ScrollView {
-                content
-                    .frame(width: width, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { contentHeight = $0 }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectStyle(.soft, for: .vertical)
-            .scrollClipDisabled(height <= layout.scrollHeight)
-            .frame(width: width, height: layout.scrollHeight)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .scrollClipDisabled(!layout.scrolls)
+        .frame(width: width, height: layout.scrollHeight)
+        .onChange(of: touching) { _, isDown in
+            if !isDown, stroke.moving != nil { stroke = DeskStroke() }
         }
         .onChange(of: viewpoint(layout), initial: true) { _, value in
             if eye != value { eye = value }
         }
-        .position(x: layout.horizontal.origin(x, by: drag.width) + width / 2,
-                  y: layout.vertical.origin(y, by: drag.height) + (layout.gripHeight + layout.scrollHeight) / 2)
+        .position(x: layout.horizontal.origin(position.x, by: stroke.offset.width) + width / 2,
+                  y: layout.vertical.origin(position.y, by: stroke.offset.height) + layout.scrollHeight / 2)
+    }
+
+    private func dragDesk(_ layout: FloatingDeskLayout) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .updating($touching) { _, active, transaction in
+                transaction.animation = nil
+                active = true
+            }
+            .onChanged { value in stroke.track(value.translation, in: layout) }
+            .onEnded { value in
+                if stroke.moving == true { move(layout, by: value.translation) }
+                stroke = DeskStroke()
+            }
     }
 
     private func viewpoint(_ layout: FloatingDeskLayout) -> CGSize {
         guard !reduced else { return .zero }
-        let dx = layout.horizontal.origin(x, by: drag.width) - layout.horizontal.origin(nil)
-        let dy = layout.vertical.origin(y, by: drag.height) - layout.vertical.origin(nil)
+        let dx = layout.horizontal.origin(position.x, by: stroke.offset.width) - layout.horizontal.origin(nil)
+        let dy = layout.vertical.origin(position.y, by: stroke.offset.height) - layout.vertical.origin(nil)
         return CGSize(width: dx / max(1, layout.horizontal.travel),
                       height: dy / max(1, layout.vertical.travel))
     }
 
-    private func grip(_ layout: FloatingDeskLayout) -> some View {
-        let held = drag != .zero
-        return Capsule()
-            .fill(.primary.opacity(held ? 0.88 : 0.50))
-            .frame(width: 38, height: 5)
-            .frame(width: 78, height: 24)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .scaleEffect(held && !reduced ? 1.06 : 1)
-            .animation(reduced ? nil : .snappy(duration: 0.16), value: held)
-            .frame(width: 110, height: layout.gripHeight)
-            .contentShape(.rect)
-            // Only the grip moves the desk. Use a stationary coordinate system
-            // so each update follows the finger instead of chasing the handle.
-            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                .updating($drag) { value, offset, _ in offset = value.translation }
-                .onEnded { move(layout, by: $0.translation) })
-            .onTapGesture(count: 2, perform: reset)
-            .help("Drag to move the desk. Double-tap to reset.")
-            .accessibilityElement()
-            .accessibilityLabel("Desk position")
-            .accessibilityHint("Activate to reset. Use actions to move the desk.")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { reset() }
-            .accessibilityActions {
-                if layout.horizontal.travel > 0 {
-                    Button("Move left") { move(layout, by: CGSize(width: -72, height: 0)) }
-                    Button("Move right") { move(layout, by: CGSize(width: 72, height: 0)) }
-                }
-                if layout.vertical.travel > 0 {
-                    Button("Move up") { move(layout, by: CGSize(width: 0, height: -72)) }
-                    Button("Move down") { move(layout, by: CGSize(width: 0, height: 72)) }
-                }
-            }
-    }
-
     private func move(_ layout: FloatingDeskLayout, by translation: CGSize) {
-        x = layout.horizontal.moved(x, by: translation.width)
-        y = layout.vertical.moved(y, by: translation.height)
-        StudioFeedback.shared.signal(.select)
+        let next = position.moved(in: layout, by: translation)
+        guard position != next else { return }
+        place(next)
     }
 
     private func reset() {
-        withAnimation(reduced ? nil : .snappy(duration: 0.26)) {
-            x = nil
-            y = nil
-        }
+        withAnimation(reduced ? nil : .snappy(duration: 0.26)) { place(DeskPosition()) }
+    }
+
+    private func place(_ next: DeskPosition) {
+        placement = next
+        savedX = next.x
+        savedY = next.y
         StudioFeedback.shared.signal(.select)
     }
 }
 
-private struct ViewFinder: View {
+/// The picture menu lives in the console's existing control rail on iPad.
+struct DeskViewFinder<Fallback: View>: View {
+    @ViewBuilder let fallback: Fallback
+    @Environment(\.deskMovement) private var movement
+    @Environment(\.studioInk) private var ink
     @AppStorage(OfficeWindow.preference) private var window: OfficeWindow = .observatory
     @AppStorage(OfficeWindow.pauseKey) private var still = false
 
     var body: some View {
-        Menu {
-            Picker("View", selection: $window.withCue(.mode)) {
-                ForEach(OfficeWindow.allCases) { view in
-                    Label(view.name, systemImage: view.symbol).tag(view)
+        if let movement {
+            Menu {
+                Picker("View", selection: $window.withCue(.mode)) {
+                    ForEach(OfficeWindow.allCases) { view in
+                        Label(view.name, systemImage: view.symbol).tag(view)
+                    }
                 }
+                Divider()
+                Button(still ? "Resume scenery" : "Pause scenery",
+                       systemImage: still ? "play" : "pause") { still.toggle() }
+                Button("Reset desk position", systemImage: "arrow.counterclockwise", action: movement.reset)
+            } label: {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.callout.weight(.medium)).foregroundStyle(ink.engraving)
+                    .frame(width: 32, height: 32)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
             }
-            Divider()
-            Button(still ? "Resume scenery" : "Pause scenery",
-                   systemImage: still ? "play" : "pause") { still.toggle() }
-        } label: {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.callout)
-                .frame(width: 32, height: 32)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .frame(width: 44, height: 44)
-                .contentShape(.rect)
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Change view")
+            .accessibilityValue(window.name)
+            .accessibilityHint("Use actions to move the desk or reset its position.")
+            .accessibilityActions {
+                if movement.layout.horizontal.travel > 0 {
+                    Button("Move left") { movement.move(CGSize(width: -72, height: 0)) }
+                    Button("Move right") { movement.move(CGSize(width: 72, height: 0)) }
+                }
+                if movement.layout.vertical.travel > 0 {
+                    Button("Move up") { movement.move(CGSize(width: 0, height: -72)) }
+                    Button("Move down") { movement.move(CGSize(width: 0, height: 72)) }
+                }
+                Button("Reset desk position", action: movement.reset)
+            }
+            .deskControl()
+        } else {
+            fallback
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .accessibilityLabel("Change view")
-        .accessibilityValue(window.name)
     }
 }

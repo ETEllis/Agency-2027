@@ -8,9 +8,9 @@ The Apple app connects to the Studio office on the selected host. A native Mac t
 
 ## Take the desk with you
 
-On iPad, drag the glass grip above the desk with one finger. Double-tap it to reset. VoiceOver actions can move the desk in each direction. The sidebar stays under system control. The desk remembers its relative position in the window when you rotate or bring up the keyboard. In a small tile, scroll inside the desk.
+On iPad, put one finger on the desk surface or the blank page and drag. Tap the page to write. Once you’re editing, dragging in the text selects it. Double-tap the casing to return the desk to its starting position. When the keyboard or a smaller window leaves less room, swipe vertically to scroll and drag sideways to move the desk. Its position adjusts when you rotate or close the keyboard.
 
-Use the picture button beside the grip to change views or pause motion. **Settings → Office finish → View** also works on iPhone, iPad and Mac. Observatory looks into space through the original lens. Coast looks through a plaster arch. Seoul at night opens directly over the Han River. The Anafi ferry, Bernina Express, Kyoto garden and Wadi Rum each have their own perspective and moving details. The scenery is illustrative. Check the ledger for job status.
+The picture button between the phone and **Go** lets you switch views, pause scenery or reset the desk. VoiceOver users can move the desk in each direction with the button’s actions. **Settings → Office finish → View** also works on iPhone, iPad and Mac. Observatory looks into space through the original lens. Coast looks through a plaster arch. Seoul at night opens directly over the Han River. The Anafi ferry, Bernina Express, Kyoto garden and Wadi Rum each have their own perspective and moving details. The scenery is illustrative. Check the ledger for job status.
 
 The five new location images are original AI-generated interpretations. Metal projects the artwork onto a depth mesh with a virtual camera. Reduce Motion and Low Power Mode stop the camera and ambient effects.
 

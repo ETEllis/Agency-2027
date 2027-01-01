@@ -25,9 +25,9 @@ You went for the beaches. The best scene was breakfast with the baker. The camer
 
 [![Move a notebook across the ferry deck, change the format and switch to the Seoul skyline. Open the interactive example.](Agency/docs/media/notes.gif)](https://etellis.github.io/Agency-2027/#field-notes)
 
-**[Try it in your browser ↗](https://etellis.github.io/Agency-2027/#field-notes)** &nbsp; Change the notes, choose an episode outline, travel guide or sponsor update, then copy the brief. The example runs in your tab. Nothing goes to a model.
+**[Try it in your browser ↗](https://etellis.github.io/Agency-2027/#field-notes)** &nbsp; Drag the card across the scene. Edit the notes, choose an episode outline, travel guide or sponsor update, then copy the brief. The example runs in your tab. Nothing goes to a model.
 
-**[On iPad](Agency/docs/STUDIO_APPLE.md#take-the-desk-with-you)**, drag the glass grip to move the desk. Tap the picture beside it for seven views, or tap the notebook to plan the shots you still need.
+**[On iPad](Agency/docs/STUDIO_APPLE.md#take-the-desk-with-you)**, drag the desk by its surface or the blank page. Tap the picture between the phone and **Go** for seven views, or open the notebook to plan the shots you still need.
 
 ## Inside the office
 

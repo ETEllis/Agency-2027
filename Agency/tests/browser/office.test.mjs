@@ -116,6 +116,30 @@ test(
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     await page.selectOption('select[name=appearance]', 'system');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+    // The card moves from its surface. An identical drag in the editor selects text.
+    const notebook = page.locator('.notebook');
+    await notebook.scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.fonts.ready);
+    const homeBox = await notebook.boundingBox();
+    const dragFrom = async (target) => {
+      const { x, y } = await target.boundingBox();
+      await page.mouse.move(x + 12, y + 12);
+      await page.mouse.down();
+      await page.mouse.move(x + 108, y + 12, { steps: 4 });
+      await page.mouse.up();
+    };
+    await dragFrom(notebook);
+    assert.equal((await notebook.boundingBox()).x, homeBox.x + 96);
+    const editor = page.locator('#notes');
+    await dragFrom(editor);
+    assert.ok(await editor.evaluate((el) => el.selectionEnd > el.selectionStart));
+    await editor.press('ArrowLeft');
+    assert.equal((await notebook.boundingBox()).x, homeBox.x + 96);
+    await notebook.press('ArrowLeft');
+    assert.equal((await notebook.boundingBox()).x, homeBox.x + 64);
+    await page.locator('#notes-title').dblclick();
+    assert.equal((await notebook.boundingBox()).x, homeBox.x);
+
     // Source-only checkouts have a real build path when no archive is staged.
     if (!(await context.request.get(origin + '/launch/downloads/SHA256SUMS')).ok()) {
       assert.equal(await page.locator('a[data-source]').isVisible(), true);

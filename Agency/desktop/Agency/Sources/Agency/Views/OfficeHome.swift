@@ -135,7 +135,7 @@ struct OfficeHome: View {
                                     .font(.subheadline.weight(.medium))
                             }
                             .buttonStyle(.glass).controlSize(.large)
-                            .accessibilityHint("Review pending decisions")
+                            .accessibilityHint("Review pending decisions").deskControl()
                         }
                     }
                 }
@@ -155,7 +155,7 @@ struct OfficeHome: View {
                             Label("Try the checkout rehearsal", systemImage: "play.circle.fill")
                                 .font(.body.weight(.medium)).padding(.horizontal, 4)
                         }
-                        .buttonStyle(.glass).controlSize(.large)
+                        .buttonStyle(.glass).controlSize(.large).deskControl()
                         Spacer()
                     }
                 }
@@ -188,6 +188,8 @@ struct OfficeHome: View {
                 HStack {
                     directorPhone(52)
                     Spacer()
+                    DeskViewFinder { EmptyView() }
+                    Spacer()
                     enamel(88)
                 }
             } else {
@@ -195,7 +197,9 @@ struct OfficeHome: View {
                     letter(span - rail - pad)
                     VStack(spacing: compact ? 18 : 23) {
                         directorPhone(rail)
-                        SpeakerGrille().frame(width: rail * 0.53, height: rail * 0.40).accessibilityHidden(true)
+                        DeskViewFinder {
+                            SpeakerGrille().frame(width: rail * 0.53, height: rail * 0.40).accessibilityHidden(true)
+                        }
                         enamel(rail)
                     }
                     .frame(width: rail)
@@ -231,7 +235,7 @@ struct OfficeHome: View {
                         }.contentShape(Rectangle()).multilineTextAlignment(.leading)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Inspect people, roles and permissions")
+                    .accessibilityHint("Inspect people, roles and permissions").deskControl()
                     Spacer(minLength: 0)
                     if width > 362 && !textSize.isAccessibilitySize {
                         Text(current.peopleCaption).font(.subheadline).foregroundStyle(ink.muted)
@@ -243,7 +247,7 @@ struct OfficeHome: View {
                             .labelStyle(.iconOnly).font(.title3).symbolControl()
                     }
                     .buttonStyle(.plain).foregroundStyle(ink.ink)
-                    .help("What this team can access")
+                    .help("What this team can access").deskControl()
                 }
                 if accessExpanded {
                     Text(current.peopleCaption + " · " + current.access.joined(separator: " · "))
@@ -266,22 +270,23 @@ struct OfficeHome: View {
             .frame(maxWidth: .infinity, minHeight: width < 300 ? 68 : 96, alignment: .topLeading)
             .contentShape(Rectangle())
             .onTapGesture { focus = true }
+            .deskControl(focusBlankBrief: !focus && desk.intent.isEmpty ? { @MainActor in focus = true } : nil)
             if !studio.owner {
                 Picker("Room", selection: $route.assignedRoom) {
                     Text("Choose a permitted room").tag("")
                     ForEach(studio.state.rooms) { Text($0.name).tag($0.id) }
-                }.pickerStyle(.menu)
+                }.pickerStyle(.menu).deskControl()
             }
             HStack(spacing: width < 300 ? 2 : 6) {
-                modelMenu
+                modelMenu.deskControl()
                 Spacer(minLength: 0)
-                FieldNotesButton()
+                FieldNotesButton().deskControl()
                 Button {
                     Task { await studio.refresh(force: true) }
                 } label: {
                     Label("Refresh office", systemImage: "arrow.triangle.2.circlepath")
                         .labelStyle(.iconOnly).font(.callout).symbolControl()
-                }.buttonStyle(.plain).foregroundStyle(ink.muted).help("Refresh office")
+                }.buttonStyle(.plain).foregroundStyle(ink.muted).help("Refresh office").deskControl()
             }
         }
         .padding(.horizontal, pad).padding(.top, 13).padding(.bottom, 7)
@@ -296,7 +301,7 @@ struct OfficeHome: View {
 
     private func directorPhone(_ diameter: CGFloat) -> some View {
         DirectorPhoneKey(context: TalkContext(room: studio.owner ? nil : desk.assignedRoom.nonempty),
-                         diameter: diameter)
+                         diameter: diameter).deskControl()
     }
 
     private func enamel(_ width: CGFloat) -> some View {
@@ -326,7 +331,7 @@ struct OfficeHome: View {
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(!studio.canSubmit || current == nil)
         .accessibilityLabel("Give the brief to your team")
-        .help("Start assignment (⌘ Return)")
+        .help("Start assignment (⌘ Return)").deskControl()
     }
 
     private var modelMenu: some View {
@@ -425,7 +430,7 @@ struct OfficeHome: View {
         }
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .scrollClipDisabled()
-        .accessibilityElement(children: .contain).accessibilityLabel("Ready teams")
+        .accessibilityElement(children: .contain).accessibilityLabel("Ready teams").deskControl()
     }
 
     private var recentWork: some View {
@@ -434,7 +439,7 @@ struct OfficeHome: View {
                 Text(studio.state.active.isEmpty ? "Recent work" : "In progress").font(.headline)
                 Spacer()
                 if studio.state.jobs.count > 2 {
-                    Button(includeHistory ? "Show recent" : "See all") { includeHistory.toggle() }
+                    Button(includeHistory ? "Show recent" : "See all") { includeHistory.toggle() }.deskControl()
                         .font(.subheadline.weight(.medium)).buttonStyle(.plain)
                 }
             }.foregroundStyle(ink.engraving)
@@ -456,7 +461,7 @@ struct OfficeHome: View {
                     .foregroundStyle(ink.engraving)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Inspect \(job.status) assignment at \(job.progress) percent")
+                .accessibilityHint("Inspect \(job.status) assignment at \(job.progress) percent").deskControl()
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
