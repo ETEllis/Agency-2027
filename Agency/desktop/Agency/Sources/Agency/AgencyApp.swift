@@ -137,6 +137,9 @@ struct StudioWindow: View {
         .sheet(item:$routing.request) { request in
             OfficeLinkSheet(request).editorSheet()
         }
+        #if os(iOS)
+        .modifier(DeskShortcutHandler(desk: desk, studio: studio, reviewOnly: reviewOnly))
+        #endif
         .environment(links)
         .environment(desk)
         .environment(\.studioInk, palette)

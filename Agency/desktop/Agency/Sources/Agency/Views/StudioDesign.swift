@@ -1,6 +1,9 @@
 import SwiftUI
 import ImageIO
 import CoreText
+#if os(iOS)
+import UIKit
+#endif
 
 enum StudioAppearance: String, Identifiable, CaseIterable, Sendable {
     case system, light, dark
@@ -149,13 +152,22 @@ enum OfficeArtwork {
     }
 }
 
-/// The view through either window stays fixed as work scrolls. The mobile
-/// editor scrolls below the porthole so the lens never intercepts a text gesture.
+/// Keep the view outside the office fixed as the console moves or scrolls.
 struct OfficeStage<Content: View>: View {
     @Environment(\.studioInk) private var ink
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(OfficeWindow.preference) private var window: OfficeWindow = .observatory
+    @State private var eye = CGSize.zero
+    var floating = false
     @ViewBuilder var content: (_ available: CGFloat, _ vertical: Bool) -> Content
+
+    private var movable: Bool {
+        #if os(iOS)
+        floating && UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         GeometryReader { container in
@@ -176,31 +188,44 @@ struct OfficeStage<Content: View>: View {
                 }
                 if let split = container.workspaceDivision {
                     foldedOffice(split)
-                } else {
-                VStack(spacing: 0) {
+                } else if movable {
+                    // The glass stays behind the desk even when the two overlap.
                     if upper > 0 {
-                        ObservatoryWindow(diameter: upper)
-                            .frame(width: w).padding(.top, 10)
+                        ObservatoryWindow(diameter: upper, eye: eye)
+                            .offset(x: (w - upper) / 2, y: 10)
+                    } else if window == .observatory && !upright && diameter > 0 {
+                        ObservatoryWindow(diameter: diameter, eye: eye)
+                            .offset(x: side + available + (space - diameter) / 2, y: (h - diameter) / 2)
                     }
-                    ScrollView {
+                    FloatingDesk(viewport: container.size, width: available, leading: side,
+                                 top: upright ? headroom + upper + (upper > 0 ? 10 : 0) : nil, eye: $eye) {
                         content(available, upright)
-                            .frame(width: available, alignment: .leading)
-                            .frame(minHeight: max(1, h - 2 * headroom - upper - (upper > 0 ? 10 : 0)),
-                                   alignment: upright ? .topLeading : .leading)
-                            .padding(.leading, side)
-                            .padding(.top, headroom)
-                            .padding(.bottom, upright ? 40 : headroom)
-                            .frame(width: w, alignment: .leading)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollDismissesKeyboard(.interactively)
-                    .scrollEdgeEffectStyle(.soft, for: .vertical)
-                }
-                if window == .observatory && !upright && diameter > 0 {
-                    // Fix the porthole in window coordinates, not the scroll view.
-                    ObservatoryWindow(diameter: diameter)
-                        .offset(x: side + available + (space - diameter) / 2, y: (h - diameter) / 2)
-                }
+                } else {
+                    VStack(spacing: 0) {
+                        if upper > 0 {
+                            ObservatoryWindow(diameter: upper, eye: eye)
+                                .frame(width: w).padding(.top, 10)
+                        }
+                        ScrollView {
+                            content(available, upright)
+                                .frame(width: available, alignment: .leading)
+                                .frame(minHeight: max(1, h - 2 * headroom - upper - (upper > 0 ? 10 : 0)),
+                                       alignment: upright ? .topLeading : .leading)
+                                .padding(.leading, side)
+                                .padding(.top, headroom)
+                                .padding(.bottom, upright ? 40 : headroom)
+                                .frame(width: w, alignment: .leading)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.interactively)
+                        .scrollEdgeEffectStyle(.soft, for: .vertical)
+                    }
+                    if window == .observatory && !upright && diameter > 0 {
+                        // Fix the porthole in window coordinates, not the scroll view.
+                        ObservatoryWindow(diameter: diameter, eye: eye)
+                            .offset(x: side + available + (space - diameter) / 2, y: (h - diameter) / 2)
+                    }
                 }
             }
             .frame(width: w, height: h)
@@ -239,31 +264,9 @@ struct OfficeStage<Content: View>: View {
     }
 
     private func scene(vertical: Bool) -> some View {
-        GeometryReader { surface in
-            let w = surface.size.width
-            let h = surface.size.height
-            let resource = "Coast" + (vertical ? "-portrait" : "") + (ink.dark ? "-night" : "")
-            let paintedHeight = vertical ? max(h, w * 2.11) : h
-            let crop = vertical ? max(0, paintedHeight - h) * 0.229 : 0
-            ZStack(alignment: .top) {
-                if let bitmap = OfficeArtwork.read(resource) {
-                    Image(decorative: bitmap, scale: 1)
-                        .resizable().scaledToFill()
-                        .frame(width: w, height: paintedHeight)
-                        .offset(y: -crop)
-                }
-                if !vertical {
-                    let tint = ink.dark ? Color(hex: 0x14171A) : Color(hex: 0xFFE8C8)
-                    LinearGradient(stops: [
-                        .init(color: tint.opacity(0.19), location: 0),
-                        .init(color: tint.opacity(0.1), location: 0.36),
-                        .init(color: .clear, location: 0.566)
-                    ], startPoint: .leading, endPoint: .trailing)
-                }
-            }
-            .frame(width: w, height: h, alignment: .top).clipped()
-            .allowsHitTesting(false).accessibilityHidden(true)
-        }
+        TravelScene(view: window, portrait: vertical, eye: eye)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

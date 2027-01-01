@@ -8,7 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		01929D0D70C2B56718290D96 /* Observatory.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE41D52DF37D9F2B776466BF /* Observatory.swift */; };
+		0213ED94F17C6DF18B58A817 /* FloatingDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472573541E4763F4DF20EAA1 /* FloatingDesk.swift */; };
 		0E06A08F1B7D9407B8379603 /* DeviceOffice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63B3700F542EF564953DDA37 /* DeviceOffice.swift */; };
+		140EC27326A144D40B194F97 /* TravelScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD47DE97B3CAAA9D633AF66 /* TravelScene.swift */; };
 		17997E42CFC528116D846693 /* agency_step.wav in Resources */ = {isa = PBXBuildFile; fileRef = 825A4E6760B3872F2730DB44 /* agency_step.wav */; };
 		18E529F0D33380DF1402D3BB /* Coast-night.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 6C56767CE2899B434DBCBCC0 /* Coast-night.jpg */; };
 		1BD595F75D9525D21C88A901 /* agency_dock.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6539EBBA875B192EEAA912F2 /* agency_dock.wav */; };
@@ -20,6 +22,9 @@
 		260BC92F78D98584A50E475F /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535EE4CADFA02773604A3631 /* Models.swift */; };
 		276701510528362038500C61 /* agency_attention.wav in Resources */ = {isa = PBXBuildFile; fileRef = 0CEF1C7C2E5E065B37D9662A /* agency_attention.wav */; };
 		2779F33623CD7648D15DC497 /* StudioAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8580FB61235FF4071922327 /* StudioAPI.swift */; };
+		29B5F674D6D7F97BF83C03B0 /* Wadi.jpg in Resources */ = {isa = PBXBuildFile; fileRef = BB7BDDD4C2A8D6BC97CF815D /* Wadi.jpg */; };
+		29FCDFCFC4708415DC1619A9 /* Anafi.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 2DC14471E59B9CB7C33557E0 /* Anafi.jpg */; };
+		2CDEEB0ECF35DA5E53598B89 /* DeskShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1DE22744DF1CB0C1181AD1 /* DeskShortcuts.swift */; };
 		2DEE0AE58CF7B0C34DDADDCB /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA1332111BF808C5395EA2F /* Settings.swift */; };
 		2EC803137A8603895CFC5FE7 /* StudioDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4474C9BFE74275B5B703B031 /* StudioDesign.swift */; };
 		2FBD98A58DD8D54BE06AC820 /* OfficeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8D0AE0BFFDEE055AF11F931 /* OfficeView.swift */; };
@@ -34,6 +39,7 @@
 		403698785DE25AA9360B1980 /* agency_select.wav in Resources */ = {isa = PBXBuildFile; fileRef = 009A4BBDE30A0BB378BDB9CB /* agency_select.wav */; };
 		44BCCD1B47B2AD7633CB5A01 /* agency_complete.wav in Resources */ = {isa = PBXBuildFile; fileRef = 9272B2CA288578C291102952 /* agency_complete.wav */; };
 		455AE6ADE953FE4EF30FD1DE /* OfficeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8D0AE0BFFDEE055AF11F931 /* OfficeView.swift */; };
+		483FE58665503D461DB50237 /* JourneyShader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7292C50CBA719E31EA6CF27A /* JourneyShader.swift */; };
 		4C99F54ED116BEFD0F540E85 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 890BBCCBABDBCCFCD3F81E5D /* Setup.swift */; };
 		4D32F75C9A1A367DFC056480 /* TeamTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CDC2D0FCEC2938D57AE65C2 /* TeamTrace.swift */; };
 		4DEA508016D3AE8CB46FE148 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = EEAEE2C767118A76AD2EED50 /* OFL.txt */; };
@@ -48,22 +54,28 @@
 		60971A6373FB7721305BB7C5 /* Teams.swift in Sources */ = {isa = PBXBuildFile; fileRef = D458F526513C430AAD373E5A /* Teams.swift */; };
 		692132693E2CBA2B5B2029A2 /* Rooms.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB5510BF76A8848F3F5DA03C /* Rooms.swift */; };
 		6A28FEAF24F5C8E1CB93A6E3 /* Trace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42DD5DD1C565591A2360D275 /* Trace.swift */; };
+		6BD6EA33CF01503EB047A7B5 /* Bernina.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 878336057FF4D6DCB69D72EC /* Bernina.jpg */; };
 		6DDD1E7D8B3F81FCAA97D3D1 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535EE4CADFA02773604A3631 /* Models.swift */; };
 		6E0FEEDA949EABE692BCCBC9 /* Rooms.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB5510BF76A8848F3F5DA03C /* Rooms.swift */; };
 		6F7E382E96E6D1E6D48F8DDE /* AgencySignature.ttf in Resources */ = {isa = PBXBuildFile; fileRef = ED09E74B7D161DAA090B8A31 /* AgencySignature.ttf */; };
 		7166771A90B16748E7596736 /* Mac.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D743BC20FD3041F5E42F85C6 /* Mac.xcassets */; };
 		71C3900770C70020C169EDF0 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = EEAEE2C767118A76AD2EED50 /* OFL.txt */; };
 		7465E8B85BE4E09D62B6A50B /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA1332111BF808C5395EA2F /* Settings.swift */; };
+		77E3AE4E3E6F236A8F0A9CD5 /* FloatingDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472573541E4763F4DF20EAA1 /* FloatingDesk.swift */; };
 		78FD6B249A4A435D402730F7 /* Voice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12351492E64E2EEF19534D4D /* Voice.swift */; };
 		7C17185DED8DA2C0C9D8EA35 /* Voice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12351492E64E2EEF19534D4D /* Voice.swift */; };
 		7C3F6D28EA95360648D930C5 /* Trace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42DD5DD1C565591A2360D275 /* Trace.swift */; };
+		7C60C66C54567D5E1B29CB19 /* JourneyShader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7292C50CBA719E31EA6CF27A /* JourneyShader.swift */; };
 		7F8B2BD50AC7AFCB2E495C27 /* AgencyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C811ED20C0E467B669083 /* AgencyApp.swift */; };
 		8412570B81038A83611F537D /* VoiceLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B763CDB9BD255BD41C553842 /* VoiceLibrary.swift */; };
 		87C68DEC4B22250056D1C6DC /* agency_select.wav in Resources */ = {isa = PBXBuildFile; fileRef = 009A4BBDE30A0BB378BDB9CB /* agency_select.wav */; };
+		89BA4171858C23E9F92D4395 /* Bernina.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 878336057FF4D6DCB69D72EC /* Bernina.jpg */; };
 		9011EF66F112935959A9A343 /* Veil.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 93E01A35978973753187D516 /* Veil.jpg */; };
 		90D742CC17959582270A9815 /* Studio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0468507893906051277FB259 /* Studio.swift */; };
 		92C1008C9D7B12FA0F2F6A31 /* Reach.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 8A2320430713B603D066C35C /* Reach.jpg */; };
+		937C3E727FC0806731CE5AC1 /* FieldNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 239C00915AF0F96D0A7E5FFB /* FieldNotes.swift */; };
 		94D88B204DBBB2F7A3531ADB /* TalkScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18ABB2FE8FDBA08F1864CCC /* TalkScreen.swift */; };
+		98DB4C2439842E129FCBA205 /* Seoul.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 01EF7EA059AEEDB79A51C785 /* Seoul.jpg */; };
 		9BF49FEB9A957CB41E4D5E1E /* agency_dock.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6539EBBA875B192EEAA912F2 /* agency_dock.wav */; };
 		9DB4BEB51828E08ABBBDE99E /* agency_lift.wav in Resources */ = {isa = PBXBuildFile; fileRef = 014AFA9D8DAEEB3B1269C7E8 /* agency_lift.wav */; };
 		9F113C0D2B97110330A4C049 /* Coast-portrait.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 33955CE89CA2ED3C89E4138B /* Coast-portrait.jpg */; };
@@ -72,26 +84,34 @@
 		A3BFC4B61A82BF0C93FA1E4F /* agency_step.wav in Resources */ = {isa = PBXBuildFile; fileRef = 825A4E6760B3872F2730DB44 /* agency_step.wav */; };
 		A5226DF3A6D129DBEA8B7BAD /* AgencyConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BAFDC86D237D02C4CB002DF /* AgencyConnection.swift */; };
 		A87B6368FFBA20EA60761BD9 /* Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 890BBCCBABDBCCFCD3F81E5D /* Setup.swift */; };
+		AE1A1D071BB690582AF53C8D /* Seoul.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 01EF7EA059AEEDB79A51C785 /* Seoul.jpg */; };
 		B60605F17EB9C0AAC27147E3 /* AgencyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C811ED20C0E467B669083 /* AgencyApp.swift */; };
+		B6F27E5DEE79A7A80E2D4E40 /* DeskShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1DE22744DF1CB0C1181AD1 /* DeskShortcuts.swift */; };
 		C3AD0B30A831D20AE8CF7D7F /* OfficeHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F10725FA5BC81C9503F84AC /* OfficeHome.swift */; };
 		C83506BD3E079658206C7853 /* Orbit.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3F05C935CBDEA29E5CCFD702 /* Orbit.jpg */; };
 		CAC7EBD6CC00594A4711D3CB /* agency_send.wav in Resources */ = {isa = PBXBuildFile; fileRef = 608120AD930FC5BAC189EA92 /* agency_send.wav */; };
 		CCA2604B7C1B04D9299499E2 /* OfficeHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F10725FA5BC81C9503F84AC /* OfficeHome.swift */; };
+		CCEA2E074C9AFEEB797A9D37 /* Wadi.jpg in Resources */ = {isa = PBXBuildFile; fileRef = BB7BDDD4C2A8D6BC97CF815D /* Wadi.jpg */; };
 		D030EB1C2A601133826124C4 /* OfficeLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F36AF5A4BD3D292CD55E67E /* OfficeLinks.swift */; };
 		D0B663182840670D3A872FCC /* Hosting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E51BC3EDB6C0B327632CF4D /* Hosting.swift */; };
 		D321062A0F8BAE3DFF2F0329 /* DeviceOffice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63B3700F542EF564953DDA37 /* DeviceOffice.swift */; };
+		D3C30E4E4D3850F068508058 /* Kyoto.jpg in Resources */ = {isa = PBXBuildFile; fileRef = F08CA47FF33E7B2C925EA2DA /* Kyoto.jpg */; };
 		D4AEDAFEAF39EAB7BD21C79C /* Reach.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 8A2320430713B603D066C35C /* Reach.jpg */; };
+		D7CCCE2938FAB157ECA06B17 /* Kyoto.jpg in Resources */ = {isa = PBXBuildFile; fileRef = F08CA47FF33E7B2C925EA2DA /* Kyoto.jpg */; };
 		D82C938298608B3EDDFB7C67 /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9A65BE3C0C748DFEDCED2D /* Wire.swift */; };
 		D9170D813ABCE1E44AA2E150 /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F265DAEADE58A5D53FBF473 /* Feedback.swift */; };
 		DCB66A678C00214B3FE4D10B /* Coast-portrait.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 33955CE89CA2ED3C89E4138B /* Coast-portrait.jpg */; };
 		E80AF34277D12ADB461FD1D3 /* Teams.swift in Sources */ = {isa = PBXBuildFile; fileRef = D458F526513C430AAD373E5A /* Teams.swift */; };
 		E8DC5EA3B18D034AE5B44D48 /* Hosting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E51BC3EDB6C0B327632CF4D /* Hosting.swift */; };
+		E914236DC239F96D503ABB9A /* TravelScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD47DE97B3CAAA9D633AF66 /* TravelScene.swift */; };
 		EBCF10D803CC0514B9876D36 /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9A65BE3C0C748DFEDCED2D /* Wire.swift */; };
 		ED3CAD7ECE3ECEBA669B49FD /* TeamTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CDC2D0FCEC2938D57AE65C2 /* TeamTrace.swift */; };
 		F28C677A440BCBEA04325948 /* StudioAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8580FB61235FF4071922327 /* StudioAPI.swift */; };
+		F4350DD2EE84407AF17FB120 /* FieldNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 239C00915AF0F96D0A7E5FFB /* FieldNotes.swift */; };
 		F435987932D6ADC5BBC7D410 /* agency_switch.wav in Resources */ = {isa = PBXBuildFile; fileRef = 3EBEECC02AC1CF392F88720F /* agency_switch.wav */; };
 		F5174955467BEEBDF8F86AFE /* Coast.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3C2158E8CF51E2A4D5B365BE /* Coast.jpg */; };
 		F9DFA031DA9271F15558C3A1 /* Coast-night.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 6C56767CE2899B434DBCBCC0 /* Coast-night.jpg */; };
+		FA3A8BBBFCE24F8CDCE103A8 /* Anafi.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 2DC14471E59B9CB7C33557E0 /* Anafi.jpg */; };
 		FBFE95A35601B13B3ACEF2AD /* RunPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13927151EC312C7AC0284D9B /* RunPage.swift */; };
 		FD3D21C4DCF10FF0B92F2E67 /* Veil.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 93E01A35978973753187D516 /* Veil.jpg */; };
 		FE12CBE67C42CFA2C86935CE /* agency_lift.wav in Resources */ = {isa = PBXBuildFile; fileRef = 014AFA9D8DAEEB3B1269C7E8 /* agency_lift.wav */; };
@@ -100,6 +120,7 @@
 /* Begin PBXFileReference section */
 		009A4BBDE30A0BB378BDB9CB /* agency_select.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = agency_select.wav; sourceTree = "<group>"; };
 		014AFA9D8DAEEB3B1269C7E8 /* agency_lift.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = agency_lift.wav; sourceTree = "<group>"; };
+		01EF7EA059AEEDB79A51C785 /* Seoul.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = Seoul.jpg; sourceTree = "<group>"; };
 		0468507893906051277FB259 /* Studio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Studio.swift; sourceTree = "<group>"; };
 		0CEF1C7C2E5E065B37D9662A /* agency_attention.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = agency_attention.wav; sourceTree = "<group>"; };
 		0F265DAEADE58A5D53FBF473 /* Feedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Feedback.swift; sourceTree = "<group>"; };
@@ -107,8 +128,10 @@
 		13927151EC312C7AC0284D9B /* RunPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunPage.swift; sourceTree = "<group>"; };
 		1BAFDC86D237D02C4CB002DF /* AgencyConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgencyConnection.swift; sourceTree = "<group>"; };
 		1E51BC3EDB6C0B327632CF4D /* Hosting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hosting.swift; sourceTree = "<group>"; };
+		239C00915AF0F96D0A7E5FFB /* FieldNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldNotes.swift; sourceTree = "<group>"; };
 		2CDC2D0FCEC2938D57AE65C2 /* TeamTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeamTrace.swift; sourceTree = "<group>"; };
 		2D62719D5636C8891886CAB6 /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
+		2DC14471E59B9CB7C33557E0 /* Anafi.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = Anafi.jpg; sourceTree = "<group>"; };
 		33955CE89CA2ED3C89E4138B /* Coast-portrait.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Coast-portrait.jpg"; sourceTree = "<group>"; };
 		3C2158E8CF51E2A4D5B365BE /* Coast.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = Coast.jpg; sourceTree = "<group>"; };
 		3E5DA9F0AFC95F33EAB22CB5 /* Agency Mobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Agency Mobile.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -116,6 +139,7 @@
 		3F05C935CBDEA29E5CCFD702 /* Orbit.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = Orbit.jpg; sourceTree = "<group>"; };
 		42DD5DD1C565591A2360D275 /* Trace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trace.swift; sourceTree = "<group>"; };
 		4474C9BFE74275B5B703B031 /* StudioDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioDesign.swift; sourceTree = "<group>"; };
+		472573541E4763F4DF20EAA1 /* FloatingDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingDesk.swift; sourceTree = "<group>"; };
 		4F36AF5A4BD3D292CD55E67E /* OfficeLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeLinks.swift; sourceTree = "<group>"; };
 		535EE4CADFA02773604A3631 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		5F10725FA5BC81C9503F84AC /* OfficeHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeHome.swift; sourceTree = "<group>"; };
@@ -124,19 +148,24 @@
 		6539EBBA875B192EEAA912F2 /* agency_dock.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = agency_dock.wav; sourceTree = "<group>"; };
 		6C56767CE2899B434DBCBCC0 /* Coast-night.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Coast-night.jpg"; sourceTree = "<group>"; };
 		6D9C811ED20C0E467B669083 /* AgencyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgencyApp.swift; sourceTree = "<group>"; };
+		7292C50CBA719E31EA6CF27A /* JourneyShader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyShader.swift; sourceTree = "<group>"; };
 		7B83BE4627D0998B60822EC6 /* Mobile.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Mobile.xcassets; sourceTree = "<group>"; };
 		825A4E6760B3872F2730DB44 /* agency_step.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = agency_step.wav; sourceTree = "<group>"; };
+		878336057FF4D6DCB69D72EC /* Bernina.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = Bernina.jpg; sourceTree = "<group>"; };
 		890BBCCBABDBCCFCD3F81E5D /* Setup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Setup.swift; sourceTree = "<group>"; };
 		8A2320430713B603D066C35C /* Reach.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = Reach.jpg; sourceTree = "<group>"; };
 		9272B2CA288578C291102952 /* agency_complete.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = agency_complete.wav; sourceTree = "<group>"; };
 		93E01A35978973753187D516 /* Veil.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = Veil.jpg; sourceTree = "<group>"; };
 		98752A7DC9758B4C96C0582C /* Coast-portrait-night.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "Coast-portrait-night.jpg"; sourceTree = "<group>"; };
+		9B1DE22744DF1CB0C1181AD1 /* DeskShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeskShortcuts.swift; sourceTree = "<group>"; };
 		9DA1332111BF808C5395EA2F /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		A24819178A958C6429261D3B /* agency_review.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = agency_review.wav; sourceTree = "<group>"; };
 		A8580FB61235FF4071922327 /* StudioAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioAPI.swift; sourceTree = "<group>"; };
+		ACD47DE97B3CAAA9D633AF66 /* TravelScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TravelScene.swift; sourceTree = "<group>"; };
 		B4D54F086F554D5320364D12 /* Agency Mac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Agency Mac.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B763CDB9BD255BD41C553842 /* VoiceLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceLibrary.swift; sourceTree = "<group>"; };
 		BB5510BF76A8848F3F5DA03C /* Rooms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Rooms.swift; sourceTree = "<group>"; };
+		BB7BDDD4C2A8D6BC97CF815D /* Wadi.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = Wadi.jpg; sourceTree = "<group>"; };
 		BE41D52DF37D9F2B776466BF /* Observatory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Observatory.swift; sourceTree = "<group>"; };
 		C8D0AE0BFFDEE055AF11F931 /* OfficeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeView.swift; sourceTree = "<group>"; };
 		D458F526513C430AAD373E5A /* Teams.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Teams.swift; sourceTree = "<group>"; };
@@ -144,6 +173,7 @@
 		DF9A65BE3C0C748DFEDCED2D /* Wire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wire.swift; sourceTree = "<group>"; };
 		ED09E74B7D161DAA090B8A31 /* AgencySignature.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = AgencySignature.ttf; sourceTree = "<group>"; };
 		EEAEE2C767118A76AD2EED50 /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
+		F08CA47FF33E7B2C925EA2DA /* Kyoto.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = Kyoto.jpg; sourceTree = "<group>"; };
 		F18ABB2FE8FDBA08F1864CCC /* TalkScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkScreen.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -160,7 +190,10 @@
 		701C247582E71BBAEBB99CC5 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				239C00915AF0F96D0A7E5FFB /* FieldNotes.swift */,
+				472573541E4763F4DF20EAA1 /* FloatingDesk.swift */,
 				1E51BC3EDB6C0B327632CF4D /* Hosting.swift */,
+				7292C50CBA719E31EA6CF27A /* JourneyShader.swift */,
 				BE41D52DF37D9F2B776466BF /* Observatory.swift */,
 				5F10725FA5BC81C9503F84AC /* OfficeHome.swift */,
 				4F36AF5A4BD3D292CD55E67E /* OfficeLinks.swift */,
@@ -173,6 +206,7 @@
 				F18ABB2FE8FDBA08F1864CCC /* TalkScreen.swift */,
 				D458F526513C430AAD373E5A /* Teams.swift */,
 				2CDC2D0FCEC2938D57AE65C2 /* TeamTrace.swift */,
+				ACD47DE97B3CAAA9D633AF66 /* TravelScene.swift */,
 				B763CDB9BD255BD41C553842 /* VoiceLibrary.swift */,
 			);
 			path = Views;
@@ -182,6 +216,7 @@
 			isa = PBXGroup;
 			children = (
 				1BAFDC86D237D02C4CB002DF /* AgencyConnection.swift */,
+				9B1DE22744DF1CB0C1181AD1 /* DeskShortcuts.swift */,
 				63B3700F542EF564953DDA37 /* DeviceOffice.swift */,
 				0F265DAEADE58A5D53FBF473 /* Feedback.swift */,
 				890BBCCBABDBCCFCD3F81E5D /* Setup.swift */,
@@ -228,14 +263,19 @@
 				825A4E6760B3872F2730DB44 /* agency_step.wav */,
 				3EBEECC02AC1CF392F88720F /* agency_switch.wav */,
 				ED09E74B7D161DAA090B8A31 /* AgencySignature.ttf */,
+				2DC14471E59B9CB7C33557E0 /* Anafi.jpg */,
+				878336057FF4D6DCB69D72EC /* Bernina.jpg */,
 				6C56767CE2899B434DBCBCC0 /* Coast-night.jpg */,
 				98752A7DC9758B4C96C0582C /* Coast-portrait-night.jpg */,
 				33955CE89CA2ED3C89E4138B /* Coast-portrait.jpg */,
 				3C2158E8CF51E2A4D5B365BE /* Coast.jpg */,
+				F08CA47FF33E7B2C925EA2DA /* Kyoto.jpg */,
 				EEAEE2C767118A76AD2EED50 /* OFL.txt */,
 				3F05C935CBDEA29E5CCFD702 /* Orbit.jpg */,
 				8A2320430713B603D066C35C /* Reach.jpg */,
+				01EF7EA059AEEDB79A51C785 /* Seoul.jpg */,
 				93E01A35978973753187D516 /* Veil.jpg */,
+				BB7BDDD4C2A8D6BC97CF815D /* Wadi.jpg */,
 			);
 			path = Backdrop;
 			sourceTree = "<group>";
@@ -339,15 +379,20 @@
 			buildActionMask = 2147483647;
 			files = (
 				6F7E382E96E6D1E6D48F8DDE /* AgencySignature.ttf in Resources */,
+				FA3A8BBBFCE24F8CDCE103A8 /* Anafi.jpg in Resources */,
+				6BD6EA33CF01503EB047A7B5 /* Bernina.jpg in Resources */,
 				F9DFA031DA9271F15558C3A1 /* Coast-night.jpg in Resources */,
 				2412486F80D27D13B896F343 /* Coast-portrait-night.jpg in Resources */,
 				DCB66A678C00214B3FE4D10B /* Coast-portrait.jpg in Resources */,
 				F5174955467BEEBDF8F86AFE /* Coast.jpg in Resources */,
+				D3C30E4E4D3850F068508058 /* Kyoto.jpg in Resources */,
 				36A5891B617F854C05986DE2 /* Mobile.xcassets in Resources */,
 				4DEA508016D3AE8CB46FE148 /* OFL.txt in Resources */,
 				C83506BD3E079658206C7853 /* Orbit.jpg in Resources */,
 				92C1008C9D7B12FA0F2F6A31 /* Reach.jpg in Resources */,
+				98DB4C2439842E129FCBA205 /* Seoul.jpg in Resources */,
 				FD3D21C4DCF10FF0B92F2E67 /* Veil.jpg in Resources */,
+				CCEA2E074C9AFEEB797A9D37 /* Wadi.jpg in Resources */,
 				276701510528362038500C61 /* agency_attention.wav in Resources */,
 				35A10439DED29E9352B5FC1C /* agency_complete.wav in Resources */,
 				1BD595F75D9525D21C88A901 /* agency_dock.wav in Resources */,
@@ -365,15 +410,20 @@
 			buildActionMask = 2147483647;
 			files = (
 				585A38D4A4B611866E1E67A4 /* AgencySignature.ttf in Resources */,
+				29FCDFCFC4708415DC1619A9 /* Anafi.jpg in Resources */,
+				89BA4171858C23E9F92D4395 /* Bernina.jpg in Resources */,
 				18E529F0D33380DF1402D3BB /* Coast-night.jpg in Resources */,
 				58E2887B7128BD6DDB1072D2 /* Coast-portrait-night.jpg in Resources */,
 				9F113C0D2B97110330A4C049 /* Coast-portrait.jpg in Resources */,
 				A179FAF32FB5D8621741F9BA /* Coast.jpg in Resources */,
+				D7CCCE2938FAB157ECA06B17 /* Kyoto.jpg in Resources */,
 				7166771A90B16748E7596736 /* Mac.xcassets in Resources */,
 				71C3900770C70020C169EDF0 /* OFL.txt in Resources */,
 				22C458F5289C07643CF186E3 /* Orbit.jpg in Resources */,
 				D4AEDAFEAF39EAB7BD21C79C /* Reach.jpg in Resources */,
+				AE1A1D071BB690582AF53C8D /* Seoul.jpg in Resources */,
 				9011EF66F112935959A9A343 /* Veil.jpg in Resources */,
+				29B5F674D6D7F97BF83C03B0 /* Wadi.jpg in Resources */,
 				A13115F24F475D8E6318F144 /* agency_attention.wav in Resources */,
 				44BCCD1B47B2AD7633CB5A01 /* agency_complete.wav in Resources */,
 				9BF49FEB9A957CB41E4D5E1E /* agency_dock.wav in Resources */,
@@ -395,9 +445,13 @@
 			files = (
 				7F8B2BD50AC7AFCB2E495C27 /* AgencyApp.swift in Sources */,
 				1EE38F305064F53CF3B5852C /* AgencyConnection.swift in Sources */,
+				B6F27E5DEE79A7A80E2D4E40 /* DeskShortcuts.swift in Sources */,
 				D321062A0F8BAE3DFF2F0329 /* DeviceOffice.swift in Sources */,
 				514A8B105E640DF69D359AE7 /* Feedback.swift in Sources */,
+				F4350DD2EE84407AF17FB120 /* FieldNotes.swift in Sources */,
+				77E3AE4E3E6F236A8F0A9CD5 /* FloatingDesk.swift in Sources */,
 				D0B663182840670D3A872FCC /* Hosting.swift in Sources */,
+				483FE58665503D461DB50237 /* JourneyShader.swift in Sources */,
 				6DDD1E7D8B3F81FCAA97D3D1 /* Models.swift in Sources */,
 				30371B137EBA77DF49153C8A /* Observatory.swift in Sources */,
 				C3AD0B30A831D20AE8CF7D7F /* OfficeHome.swift in Sources */,
@@ -415,6 +469,7 @@
 				4D32F75C9A1A367DFC056480 /* TeamTrace.swift in Sources */,
 				E80AF34277D12ADB461FD1D3 /* Teams.swift in Sources */,
 				7C3F6D28EA95360648D930C5 /* Trace.swift in Sources */,
+				140EC27326A144D40B194F97 /* TravelScene.swift in Sources */,
 				78FD6B249A4A435D402730F7 /* Voice.swift in Sources */,
 				384BD7354766A001C42194E5 /* VoiceLibrary.swift in Sources */,
 				EBCF10D803CC0514B9876D36 /* Wire.swift in Sources */,
@@ -427,9 +482,13 @@
 			files = (
 				B60605F17EB9C0AAC27147E3 /* AgencyApp.swift in Sources */,
 				A5226DF3A6D129DBEA8B7BAD /* AgencyConnection.swift in Sources */,
+				2CDEEB0ECF35DA5E53598B89 /* DeskShortcuts.swift in Sources */,
 				0E06A08F1B7D9407B8379603 /* DeviceOffice.swift in Sources */,
 				D9170D813ABCE1E44AA2E150 /* Feedback.swift in Sources */,
+				937C3E727FC0806731CE5AC1 /* FieldNotes.swift in Sources */,
+				0213ED94F17C6DF18B58A817 /* FloatingDesk.swift in Sources */,
 				E8DC5EA3B18D034AE5B44D48 /* Hosting.swift in Sources */,
+				7C60C66C54567D5E1B29CB19 /* JourneyShader.swift in Sources */,
 				260BC92F78D98584A50E475F /* Models.swift in Sources */,
 				01929D0D70C2B56718290D96 /* Observatory.swift in Sources */,
 				CCA2604B7C1B04D9299499E2 /* OfficeHome.swift in Sources */,
@@ -447,6 +506,7 @@
 				ED3CAD7ECE3ECEBA669B49FD /* TeamTrace.swift in Sources */,
 				60971A6373FB7721305BB7C5 /* Teams.swift in Sources */,
 				6A28FEAF24F5C8E1CB93A6E3 /* Trace.swift in Sources */,
+				E914236DC239F96D503ABB9A /* TravelScene.swift in Sources */,
 				7C17185DED8DA2C0C9D8EA35 /* Voice.swift in Sources */,
 				8412570B81038A83611F537D /* VoiceLibrary.swift in Sources */,
 				D82C938298608B3EDDFB7C67 /* Wire.swift in Sources */,
@@ -546,7 +606,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -636,7 +696,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_PREVIEWS = YES;

@@ -57,12 +57,30 @@ struct VoiceTurn: Encodable, Sendable {
     var revision: Int?
     var localOnly: Bool? = nil
 
+    // The office picker is a fallback. A saved Director model takes priority in prepare().
+    static func fallbackModel(homeSelection: String?, owner: Bool, in state: OfficeState) -> String {
+        if let id = homeSelection?.nonempty, let profile = state.profile(id),
+           profile.ready, profile.local || (owner && !state.localOnly) {
+            return id
+        }
+        return state.preferredProfile(owner: owner)?.id ?? ""
+    }
+
+    static func localOption(preferring model: String, in state: OfficeState) -> ModelProfile? {
+        if let current = state.profile(model), eligible(current) { return current }
+        return state.profiles.first(where: eligible)
+    }
+
+    private static func eligible(_ profile: ModelProfile) -> Bool {
+        !profile.id.isEmpty && profile.local && profile.ready && profile.inputPrice == 0 && profile.outputPrice == 0
+    }
+
     static func canAutomate(fast: String, deep: String, in state: OfficeState) -> Bool {
         guard !fast.isEmpty else { return false }
         let profiles = [fast] + (deep.isEmpty ? [] : [deep])
         return profiles.allSatisfy {
             guard let profile = state.profile($0) else { return false }
-            return profile.local && profile.ready && profile.inputPrice == 0 && profile.outputPrice == 0
+            return eligible(profile)
         }
     }
 }
@@ -508,6 +526,24 @@ final class DirectorCall {
 
     func localRoute(in state: OfficeState) -> Bool {
         !hosted(in: state) && VoiceTurn.canAutomate(fast: fast, deep: deep, in: state)
+    }
+
+    /// A deliberate, call-scoped selection. Listening still requires a phone tap.
+    func useLocalForCall(_ id: String, in state: OfficeState) -> Bool {
+        guard !loading, !active, !mic.recording, !mic.preparing, !playbackBusy,
+              VoiceTurn.canAutomate(fast: id, deep: "", in: state) else { return false }
+        let previous = (fast, deep, output)
+        fast = id
+        deep = ""
+        if output == .office && !assigned.hasPrefix("local:") { output = .device }
+        // Recheck room access, revocation, foreground state and the live model list.
+        guard automaticRoute?(self) == true else {
+            (fast, deep, output) = previous
+            return false
+        }
+        problem = nil
+        handsFree = true
+        return true
     }
 
     func prepare(api: StudioAPI, context: TalkContext, roomID: String, preferredModel: String = "local",

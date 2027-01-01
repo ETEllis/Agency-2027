@@ -1,0 +1,5 @@
+@font-face{font-family:Instrument;src:url(../assets/instrument-sans-latin-wght-normal.woff2)}
+*{box-sizing:border-box}body{background:#101114;color:#f6f6f3;margin:0 auto;padding:32px 5vw 70px;max-width:1220px;font:17px/1.45 Instrument,system-ui}
+a{color:inherit;text-underline-offset:4px}nav,footer{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}nav img{width:35px}h1{font-size:clamp(36px,5vw,72px);font-weight:530;line-height:1;letter-spacing:-.055em;margin:54px 0 20px}
+video{display:block;width:100%;max-height:72vh;background:#08090b;border-radius:18px}
+p{color:#c3c6cd;max-width:66ch}section{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 40px}button{font:inherit;font-size:15px;border:1px solid #404247;color:inherit;border-radius:36px;padding:9px 15px;background:#1c1e23;cursor:pointer}button:hover,button:focus-visible{color:#121315;background:#ffc273}footer{justify-content:flex-start}

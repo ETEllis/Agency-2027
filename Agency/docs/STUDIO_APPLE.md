@@ -6,6 +6,18 @@ The Apple app connects to the Studio office on the selected host. A native Mac t
 
 [Set up the office](STUDIO_SETUP.md) on any device. The packaged Mac app starts an authenticated, loopback-only process. The mobile build runs the office inside the app and stores its provider credentials under a Keychain-protected key. The office on your first device remains authoritative when you use a one-use invitation on another device.
 
+## Take the desk with you
+
+On iPad, drag the glass grip above the desk with one finger. Double-tap it to reset. VoiceOver actions can move the desk in each direction. The sidebar stays under system control. The desk remembers its relative position in the window when you rotate or bring up the keyboard. In a small tile, scroll inside the desk.
+
+Use the picture button beside the grip to change views or pause motion. **Settings → Office finish → View** also works on iPhone, iPad and Mac. Observatory looks into space through the original lens. Coast looks through a plaster arch. Seoul at night opens directly over the Han River. The Anafi ferry, Bernina Express, Kyoto garden and Wadi Rum each have their own perspective and moving details. The scenery is illustrative. Check the ledger for job status.
+
+The five new location images are original AI-generated interpretations. Metal projects the artwork onto a depth mesh with a virtual camera. Reduce Motion and Low Power Mode stop the camera and ambient effects.
+
+Tap the notebook beside Refresh for **Field Notes**. Choose an episode outline, shot list, written guide or sponsor update. Review the suggested team and make an editable brief. If you already have a brief, you can add to it or replace it. Nothing is sent until you press **Go**. Notes live in memory for the current office, room and window. Save important notes elsewhere before switching rooms or closing the app.
+
+The mobile app provides **Open Field Notes** and **Choose Office View** in Apple Shortcuts. Neither action sends a brief or starts a call. A local handset call uses an available, unmetered local model. If the current route needs confirmation, **Use local for this call** switches just that conversation. Tap the phone to begin.
+
 ## Reproduce a build
 
 Use Xcode 27 or later with matching SDKs. Both shared schemes and the Swift package require macOS 27 or iOS and iPadOS 27. The app uses native glass controls, adaptive tabs, system typography, toolbar visibility priorities and a paired day and night backdrop. There are no external Swift dependencies.
@@ -39,7 +51,7 @@ Each target needs an unused output subdirectory. The builder validates the catal
 
 ## The native work surface
 
-Choose System, Light or Dark in Settings. The choice applies to the office and the instruments in a run. In Settings, choose Observatory or Coast independently of the console finish. The Mac host menu offers the same controls. Observatory is the default. Tap or click the round window to pause the orbit, then tap again to resume from the same point. Its glass stays fixed. The view banks and pitches across three overlapping sky sectors. Forward speed eases toward the progress of the most recently updated running job, then coasts when a job waits for you. The ledger remains the source of truth. Reduce Motion, Low Power Mode and inactive scenes suspend updates. The window sits above the writing surface in portrait. Coast uses matching day, night, landscape and portrait artwork.
+Choose System, Light or Dark in Settings. The choice applies to the office and the instruments in a run. In Settings, choose your view independently of the console finish. The Mac host menu offers the same controls. Observatory is the default. Tap or click the round window to pause the orbit, then tap again to resume from the same point. Its glass stays fixed. The view banks and pitches across three overlapping sky sectors. Forward speed eases toward the progress of the most recently updated running job, then coasts when a job waits for you. The ledger remains the source of truth. Reduce Motion, Low Power Mode and inactive scenes suspend updates. The window sits above the writing surface in portrait. Coast uses matching day, night, landscape and portrait artwork.
 
 Choose Limestone, Crystal, Sea glass or Titanium under Settings to adjust the console on this device. Limestone is the default. Reduce Transparency keeps the console opaque and Increase Contrast suppresses texture. Neither preference changes routing or the office’s state. Narrow windows and portrait devices use dedicated vertical artwork. On Mac, the toolbar keeps destinations available as the window resizes. On iPad, the native adaptable tab bar supports the sidebar and multiple windows. In the office, use the team shelf to change who receives the brief. The information button shows the selected permissions. The handset starts a Director call when the local speech and model routes are ready. Hold it to open the transcript and controls. The circular arrow refreshes the host snapshot and Go starts the assignment. A blank brief focuses the editor. Choosing the checkout example fills an editable draft without starting a run.
 

@@ -4,9 +4,9 @@
 </picture>
 
 <p align="center">
-  <a href="https://etellis.github.io/Agency/"><b>Website</b></a> &nbsp; · &nbsp;
-  <a href="https://etellis.github.io/Agency/#watch">Watch the film</a> &nbsp; · &nbsp;
-  <a href="https://etellis.github.io/Agency/#office">Office tour</a> &nbsp; · &nbsp;
+  <a href="https://etellis.github.io/Agency-2027/"><b>Website</b></a> &nbsp; · &nbsp;
+  <a href="https://etellis.github.io/Agency-2027/#watch">Watch the film</a> &nbsp; · &nbsp;
+  <a href="https://etellis.github.io/Agency-2027/#office">Office tour</a> &nbsp; · &nbsp;
   <a href="#run-agency">Quick start</a> &nbsp; · &nbsp;
   <a href="docs/STUDIO_SETUP.md">Models &amp; voice</a> &nbsp; · &nbsp;
   <a href="docs/README.md">Guides</a>
@@ -32,8 +32,8 @@
 For the browser and terminal, install [Go 1.24 or later](https://go.dev/dl/) and Git, then run the following from a terminal.
 
 ```sh
-git clone https://github.com/ETEllis/Agency.git agency-office
-cd agency-office
+git clone https://github.com/ETEllis/Agency-2027.git
+cd Agency-2027/Agency
 go build -trimpath -o agency .
 ./agency studio serve --open --site "$PWD/launch/site"
 ```
@@ -76,7 +76,7 @@ Press **i** to write, **Tab** to change views and **?** for commands. Enter `/se
 
 A six-role team already had the campaign brief. That line started the run. The producer and fact-checker disagreed about how many words were in the draft. Both missed. [Count them yourself.](launch/site/copy.md)
 
-Open the [interactive credits](https://etellis.github.io/Agency/#credits), pick a contributor and choose **Find this moment**. Move through all 29 recorded events. With your own office running, select **Use this team** to start a blank brief. The six roles come with you. Their conversations, files and approvals stay behind.
+Open the [interactive credits](https://etellis.github.io/Agency-2027/#credits), pick a contributor and choose **Find this moment**. Move through all 29 recorded events. With your own office running, select **Use this team** to start a blank brief. The six roles come with you. Their conversations, files and approvals stay behind.
 
 [Meet the contributors](launch/README.md) · [Read the redacted record](launch/site/replay.json) · [Inspect the team](launch/site/launch-team.json)
 

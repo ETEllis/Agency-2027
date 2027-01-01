@@ -2,11 +2,66 @@ import SwiftUI
 import Combine
 
 enum OfficeWindow: String, CaseIterable, Identifiable, Sendable {
-    case observatory, coast
+    case observatory, coast, seoul, anafi, bernina, kyoto, wadi
     static let preference = "agency.office.window"
+    static let pauseKey = "agency.window.still"
     var id: String { rawValue }
-    var name: String { self == .observatory ? "Observatory" : "Coast" }
-    var symbol: String { self == .observatory ? "moon.stars" : "water.waves" }
+
+    var name: String {
+        switch self {
+        case .observatory: "Observatory"
+        case .coast: "Coast"
+        case .seoul: "Seoul at night"
+        case .anafi: "Anafi ferry"
+        case .bernina: "Bernina Express"
+        case .kyoto: "Kyoto garden"
+        case .wadi: "Wadi Rum"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .observatory: "moon.stars"
+        case .coast: "water.waves"
+        case .seoul: "building.2"
+        case .anafi: "ferry"
+        case .bernina: "tram"
+        case .kyoto: "leaf"
+        case .wadi: "sun.horizon"
+        }
+    }
+
+    func artwork(portrait: Bool, dark: Bool) -> String {
+        switch self {
+        case .observatory: "Orbit"
+        case .coast: "Coast" + (portrait ? "-portrait" : "") + (dark ? "-night" : "")
+        default: rawValue.capitalized
+        }
+    }
+
+    // Stable integer IDs shared with the Metal scene renderer.
+    func sceneID(portrait: Bool) -> Int {
+        switch self {
+        case .observatory: 0
+        case .coast: portrait ? 2 : 1
+        case .seoul: 3
+        case .anafi: 4
+        case .bernina: 5
+        case .kyoto: 6
+        case .wadi: 7
+        }
+    }
+
+    var focalPoint: CGFloat {
+        switch self {
+        case .seoul: 0.685
+        case .anafi: 0.723
+        case .kyoto: 0.645
+        case .bernina: 0.67
+        case .wadi: 0.80
+        default: 0.50
+        }
+    }
 }
 
 /// Integrate a first-order velocity response on a monotonic clock. An exact
@@ -135,13 +190,14 @@ struct ObservatoryWall: View {
 struct ObservatoryWindow: View {
     @Environment(Studio.self) private var studio
     let diameter: CGFloat
+    var eye: CGSize = .zero
     @Environment(\.scenePhase) private var phase
     @Environment(\.appearsActive) private var active
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.studioInk) private var ink
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-    @State private var paused = false
+    @AppStorage(OfficeWindow.pauseKey) private var paused = false
     @State private var clock = OrbitClock(speed: OrbitPace.idle)
     private var pace: Double { OrbitPace.target(online: studio.online, visible: studio.state.jobs) }
 
@@ -163,7 +219,7 @@ struct ObservatoryWindow: View {
                 if let sky = OrbitAtlas.image {
                     TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !running)) { _ in
                         let time = clock.elapsed(at: ProcessInfo.processInfo.systemUptime)
-                        OrbitalField(photo: sky, time: time, reflections: !opaque && !ink.strong)
+                        OrbitalField(photo: sky, time: time, eye: canMove && !paused ? eye : .zero, reflections: !opaque && !ink.strong)
                     }
                     .frame(width: inside, height: inside)
                     .clipShape(.circle)
@@ -277,6 +333,7 @@ private enum OrbitAtlas {
 private struct OrbitalField: View {
     let photo: CGImage
     let time: TimeInterval
+    let eye: CGSize
     let reflections: Bool
 
     private struct Star: Sendable {
@@ -313,8 +370,8 @@ private struct OrbitalField: View {
                 let refract = edge * (0.015 + 0.038 * camera.roll)
                 layer.translateBy(x: center.x, y: center.y)
                 layer.rotate(by: .radians(camera.roll + refract))
-                let rect = CGRect(x: -(camera.x + OrbitCamera.guardBand) * 3 * imageHeight,
-                                  y: -camera.y * imageHeight,
+                let rect = CGRect(x: d * eye.width * 0.013 - (camera.x + OrbitCamera.guardBand) * 3 * imageHeight,
+                                  y: d * eye.height * 0.013 - camera.y * imageHeight,
                                   width: aspect * imageHeight, height: imageHeight)
                 layer.draw(source, in: rect)
             }
@@ -338,9 +395,9 @@ private struct OrbitalField: View {
                 let perspective = 1 + 0.52 / star.depth
                 let shift = (camera.travel - 0.163) * perspective
                 let offset = OrbitCamera.wrap(star.x - shift + OrbitCamera.period * 0.5) - OrbitCamera.period * 0.5
-                let worldX = offset * 3 / OrbitCamera.aperture
+                let worldX = offset * 3 / OrbitCamera.aperture + eye.width * 0.013 * perspective
                 guard abs(worldX) <= 0.502 else { continue }
-                let worldY = (star.y - 0.5 - (camera.y - 0.5) * perspective) / OrbitCamera.aperture
+                let worldY = eye.height * 0.013 * perspective + (star.y - 0.5 - (camera.y - 0.5) * perspective) / OrbitCamera.aperture
                 let distance = hypot(worldX, worldY)
                 guard distance < 0.494 else { continue }
                 let lens = 1 - 0.012 * pow(max(0, (distance - 0.44) / 0.06), 2.0)

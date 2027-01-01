@@ -131,7 +131,7 @@ import Testing
     #expect(clock.elapsed(at: 806) == 13)
     clock.setRunning(true, at: 811)
     #expect(clock.elapsed(at: 812) == 19)
-    #expect(OfficeWindow.allCases.map(\.rawValue) == ["observatory", "coast"])
+    #expect(OfficeWindow.allCases.map(\.rawValue) == ["observatory", "coast", "seoul", "anafi", "bernina", "kyoto", "wadi"])
     #expect(OfficeFinish.preference != OfficeWindow.preference)
 }
 

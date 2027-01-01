@@ -96,6 +96,7 @@ with tempfile.TemporaryDirectory(dir=tmp) as scratch:
         shutil.copyfile(args.icons/name,assets/name)
         if digest(assets/name) != known[name]: raise SystemExit("Icon changed while copying.")
     for name in ["Coast.jpg","Coast-night.jpg","Coast-portrait.jpg","Coast-portrait-night.jpg",
+                 "Anafi.jpg","Seoul.jpg","Wadi.jpg","Kyoto.jpg","Bernina.jpg",
                  "AgencySignature.ttf","OFL.txt","Orbit.jpg","Reach.jpg","Veil.jpg"]:
         shutil.copyfile(base/"Sources/Agency/Backdrop"/name,assets/name)
     for cue in (base/"Sources/Agency/Backdrop").glob("agency_*.wav"):

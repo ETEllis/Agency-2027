@@ -1,6 +1,6 @@
 # The agency behind the ad
 
-[Watch the film](https://etellis.github.io/Agency/#watch) · [Meet the team](https://etellis.github.io/Agency/#credits) · [Replay the assignment](https://etellis.github.io/Agency/#record)
+[Watch the film](https://etellis.github.io/Agency-2027/#watch) · [Meet the team](https://etellis.github.io/Agency-2027/#credits) · [Replay the assignment](https://etellis.github.io/Agency-2027/#record)
 
 A six-role Agency room worked from an existing brief. Its live assignment was “Launch yourself.” The copywriter supplied the credits joke. The producer and fact-checker disagreed on the length of the draft. Both estimates missed. There are 52 whitespace-separated words in [the original](site/copy.md).
 

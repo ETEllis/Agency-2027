@@ -27,6 +27,8 @@ You went for the beaches. The best scene was breakfast with the baker. The camer
 
 **[Try it in your browser ↗](https://etellis.github.io/Agency-2027/#field-notes)** &nbsp; Change the notes, choose an episode outline, travel guide or sponsor update, then copy the brief. The example runs in your tab. Nothing goes to a model.
 
+**[On iPad](Agency/docs/STUDIO_APPLE.md#take-the-desk-with-you)**, drag the glass grip to move the desk. Tap the picture beside it for seven views, or tap the notebook to plan the shots you still need.
+
 ## Inside the office
 
 Give the Director a call or type while the ferry’s loud. Choose a pair for a second opinion or bring in the Launch team. Change your mind about the team and keep the draft.
@@ -34,6 +36,12 @@ Give the Director a call or type while the ferry’s loud. Choose a pair for a s
 [![A recorded Agency session changing teams and entering a new brief beside the moving Observatory. Play the complete demo.](Agency/docs/media/office.gif)](https://etellis.github.io/Agency-2027/demo/)
 
 [**Play the full walkthrough · 0:39**](https://etellis.github.io/Agency-2027/demo/) &nbsp; · &nbsp; [Set up voice](Agency/docs/STUDIO_VOICE.md) &nbsp; · &nbsp; [Link a device](Agency/docs/STUDIO_SETUP.md)
+
+### Change the view. Keep the brief.
+
+[![Six views from the Apple app. Seoul, Anafi, Kyoto, Bernina, Wadi Rum and Coast. Play the scene reel.](Agency/docs/media/locations.jpg)](https://etellis.github.io/Agency-2027/demo/#views)
+
+[**See the views in motion · 0:24**](https://etellis.github.io/Agency-2027/demo/#views) &nbsp; The river catches headlights in Seoul. Spray clears the rail on the Anafi ferry. For a little more distance from work, there’s always the Observatory.
 
 ## Rewind the work
 

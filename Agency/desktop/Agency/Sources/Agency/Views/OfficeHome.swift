@@ -19,8 +19,8 @@ struct PairOffice: View {
         OfficeStage { width, vertical in
             VStack(alignment: .leading, spacing: 22) {
                 Signature()
-                    .foregroundStyle(ink.dark || (vertical && window == .coast) ? Color.white : Color(hex: 0x101114))
-                    .shadow(color: vertical && window == .coast ? .black.opacity(0.4) : .clear, radius: 6)
+                    .foregroundStyle(ink.dark || (window != .observatory) ? Color.white : Color(hex: 0x101114))
+                    .shadow(color: window != .observatory ? .black.opacity(0.4) : .clear, radius: 6)
                 VStack(alignment: .leading, spacing: 19) {
                     Text("Connect to your office").font(.title2.weight(.semibold))
                     #if os(macOS)
@@ -117,13 +117,13 @@ struct OfficeHome: View {
     }
 
     var body: some View {
-        OfficeStage { width, vertical in
+        OfficeStage(floating: true) { width, vertical in
             VStack(alignment: .leading, spacing: 15) {
                 if vertical || !studio.state.pending.isEmpty {
                     HStack {
                         if vertical {
-                            Signature().foregroundStyle(ink.dark || window == .coast ? Color.white : Color(hex: 0x101114))
-                                .shadow(color: window == .coast ? .black.opacity(0.55) : .clear, radius: 6)
+                            Signature().foregroundStyle(ink.dark || window != .observatory ? Color.white : Color(hex: 0x101114))
+                                .shadow(color: window != .observatory ? .black.opacity(0.55) : .clear, radius: 6)
                         }
                         Spacer()
                         if !studio.state.pending.isEmpty {
@@ -272,9 +272,10 @@ struct OfficeHome: View {
                     ForEach(studio.state.rooms) { Text($0.name).tag($0.id) }
                 }.pickerStyle(.menu)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: width < 300 ? 2 : 6) {
                 modelMenu
                 Spacer(minLength: 0)
+                FieldNotesButton()
                 Button {
                     Task { await studio.refresh(force: true) }
                 } label: {

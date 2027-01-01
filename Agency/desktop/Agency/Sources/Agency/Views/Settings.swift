@@ -18,14 +18,15 @@ struct SettingsPage: View {
         else { choices.pickerStyle(.segmented) }
     }
 
+    @AppStorage(OfficeWindow.pauseKey) private var still = false
+
     @ViewBuilder private var windowSettings: some View {
-        let choices = Picker("Window", selection: $window.withCue(.mode)) {
+        Picker("View", selection: $window.withCue(.mode)) {
             ForEach(OfficeWindow.allCases) { view in
                 Label(view.name, systemImage: view.symbol).tag(view)
             }
-        }
-        if typeSize.isAccessibilitySize { choices.pickerStyle(.menu) }
-        else { choices.pickerStyle(.segmented) }
+        }.pickerStyle(.menu)
+        Toggle("Pause scenery", isOn: $still)
     }
 
     var body: some View {

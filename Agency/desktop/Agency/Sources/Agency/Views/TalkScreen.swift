@@ -379,10 +379,13 @@ struct TalkScreen: View {
                 Text("Director").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Refresh transcript", systemImage: "arrow.clockwise") {
-                    Task { await resume() }
+                    Task {
+                        if call.settings == nil { await resume() }
+                        else { await call.history() }
+                    }
                 }
                 .labelStyle(.iconOnly).buttonStyle(.glass)
-                .disabled(call.loading || call.active || call.mic.preparing)
+                .disabled(call.loading || call.active || call.mic.preparing || call.mic.recording)
             }
             .padding(.horizontal, 16).frame(height: 56)
             ScrollView {
@@ -429,6 +432,21 @@ struct TalkScreen: View {
             }
             if let issue = call.problem {
                 Text(issue).foregroundStyle(ink.warning).textSelection(.enabled)
+            }
+            if !call.localRoute(in: studio.state), call.revision != nil, call.settings != nil,
+               let model = VoiceTurn.localOption(preferring: call.fast, in: studio.state) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button("Use local for this call", systemImage: "phone") {
+                        guard canStart, !requestMic else { return }
+                        if !call.useLocalForCall(model.id, in: studio.state) {
+                            call.problem = "This local call is unavailable. Check your connection and model."
+                        }
+                    }
+                    .buttonStyle(.glass).controlSize(.large)
+                    .disabled(!studio.online || call.active || call.mic.recording || !canListen)
+                    Text("\(model.name.nonempty ?? model.id) · Hands-free with review off. Tap the phone to start.")
+                        .font(.footnote).foregroundStyle(ink.muted)
+                }
             }
             if !call.previousRequest.isEmpty {
                 Text(call.previousRequest).textSelection(.enabled).font(.headline)
@@ -551,7 +569,9 @@ struct TalkScreen: View {
     }
     private func resume() async {
         guard let api = studio.api, !room.isEmpty else { return }
-        await call.prepare(api:api,context:context,roomID:room,preferredModel:studio.preferredModel,
+        let home = desk.area == .office && desk.officePath.isEmpty && context.job == nil ? desk.selectedModel : nil
+        let fallback = VoiceTurn.fallbackModel(homeSelection: home, owner: studio.owner, in: studio.state)
+        await call.prepare(api:api,context:context,roomID:room,preferredModel:fallback,
                            setup:studio.setupPreferences)
     }
 }

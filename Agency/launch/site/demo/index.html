@@ -4,13 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>The office in motion · Agency</title>
-<style>
-@font-face{font-family:Instrument;src:url(../assets/instrument-sans-latin-wght-normal.woff2)}
-*{box-sizing:border-box}body{background:#101114;color:#f6f6f3;margin:0 auto;padding:32px 5vw 70px;max-width:1220px;font:17px/1.45 Instrument,system-ui}
-a{color:inherit;text-underline-offset:4px}nav,footer{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}nav img{width:35px}h1{font-size:clamp(36px,5vw,72px);font-weight:530;line-height:1;letter-spacing:-.055em;margin:54px 0 20px}
-video{display:block;width:100%;max-height:72vh;background:#08090b;border-radius:18px}
-p{color:#c3c6cd;max-width:66ch}section{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 40px}button{font:inherit;font-size:15px;border:1px solid #404247;color:inherit;border-radius:36px;padding:9px 15px;background:#1c1e23;cursor:pointer}button:hover,button:focus-visible{color:#121315;background:#ffc273}footer{justify-content:flex-start}
-</style>
+<link rel="stylesheet" href="demo.css">
 <nav><a href="../" aria-label="Agency home"><img src="../assets/mark.svg" alt=""></a><a href="https://github.com/ETEllis/Agency-2027#readme">Back to GitHub</a></nav>
 <main>
 <h1>The office in motion.</h1>
@@ -20,10 +14,15 @@ p{color:#c3c6cd;max-width:66ch}section{display:flex;gap:10px;flex-wrap:wrap;marg
 <track default src="Agency-Desk.vtt" kind="captions" srclang="en" label="English">
 </video>
 <section aria-label="Chapters"><button data-at="0">00:00 · Office</button><button data-at="5.4">00:05 · Pick a team</button><button data-at="12.2">00:12 · Handoffs</button><button data-at="21.9">00:22 · The failure</button><button data-at="31.6">00:32 · Evidence</button></section>
+<section id="views" aria-labelledby="gallery">
+<div><h2 id="gallery">Six places to set down your desk.</h2>
+<p>A 24-second tour rendered by Agency’s Metal engine. A programmed camera move shows how each scene responds when you move the desk. For a seventh view, see the Observatory in the walkthrough above.</p></div>
+<video controls playsinline muted preload="none" poster="../assets/Seoul.jpg" aria-label="Seoul, Anafi, Kyoto, Bernina, Wadi Rum and Coast">
+<source src="locations.mp4" type="video/mp4">
+<track default src="locations.vtt" kind="captions" srclang="en" label="English">
+</video>
+</section>
 </main>
 <footer><a href="../#field-notes">Try Field Notes</a><a href="../#watch">Watch the film</a><a href="../#get">Run Agency</a><a href="Agency-Desk.vtt">Read captions</a></footer>
-<script>
-const movie=document.getElementById('desk');
-for(const button of document.querySelectorAll('button[data-at]'))button.onclick=()=>{movie.currentTime=Number(button.dataset.at);movie.play().catch(()=>movie.focus())}
-</script>
+<script src="demo.js"></script>
 </html>

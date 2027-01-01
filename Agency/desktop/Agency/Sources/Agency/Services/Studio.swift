@@ -423,6 +423,12 @@ final class Desk {
     var showSetup = false
     var assignedRoom = ""
     var intent = ""
+    var fieldNotes = FieldNotesDraft()
+    var showingNotes = false
+    func openNotes(in zone: UUID) {
+        fieldNotes.open(in: .init(zone: zone, room: assignedRoom))
+        showingNotes = true
+    }
     var focus = UUID()
     var talk: TalkContext?
     var directorLifted = false

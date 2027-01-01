@@ -1,6 +1,6 @@
 # Inside Agency
 
-[Website](https://etellis.github.io/Agency/) · [Overview](../README.md) · [Start an office](STUDIO_OPERATIONS.md) · [Build status](STUDIO_RELEASE.md)
+[Website](https://etellis.github.io/Agency-2027/) · [Overview](../README.md) · [Start an office](STUDIO_OPERATIONS.md) · [Build status](STUDIO_RELEASE.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/office-dark.jpg">
@@ -31,7 +31,7 @@ A colored route only describes an exchange. A role can have its own model and pe
 
 ## Make it yours
 
-- Open **Appearance** to follow the system theme or choose Light or Dark. Change the window and the surface finish independently. Tap the Observatory window to pause the sky. Motion follows the most recently updated running job. It coasts while work waits. Percentages and check results live in the ledger.
+- Open **Appearance** to follow the system theme or choose Light or Dark. Change your view and the surface finish independently. [Move the iPad desk or open Field Notes](STUDIO_APPLE.md#take-the-desk-with-you). Tap the Observatory window to pause the sky. Motion follows the most recently updated running job. It coasts while work waits. Percentages and check results live in the ledger.
 - Use the handset to talk. The loop around the key lifts while the microphone is live. On the web, tap the loop or press **Escape** to end the call. You can move it by dragging or with the arrow keys. Press **I** while the loop has focus to interrupt a reply.
 - Adjust interface sounds and supported touch feedback on the device. The terminal starts quiet. Use `/sound on` or `/sound off` for the current session.
 - Open the [campaign](../launch/README.md) to see how one team made the launch materials. The replay contains a redacted trace and the reusable roles.

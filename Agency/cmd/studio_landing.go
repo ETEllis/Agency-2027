@@ -29,6 +29,7 @@ func previewSite(site string, host string, app http.Handler) (http.Handler, erro
 		"index.html", "site.css", "site.js", "receipt.js", "replay.json", "copy.md", "launch-team.json",
 		"assets/office-light.jpg", "assets/office-dark.jpg", "assets/checkout-light.png", "assets/checkout-dark.png", "assets/share.jpg",
 		"assets/Anafi.jpg", "assets/Seoul.jpg",
+		"demo/demo.css", "demo/demo.js", "demo/locations.mp4", "demo/locations.vtt",
 		"demo/index.html", "demo/Agency-Desk.mp4", "demo/Agency-Desk.vtt",
 		"assets/mark.svg", "assets/agency-signature.woff2", "assets/instrument-sans-latin-wght-normal.woff2",
 		"assets/agency-signature-OFL.txt", "assets/instrument-sans-OFL.txt", "assets/magicui-LICENSE.txt",
@@ -52,6 +53,9 @@ func previewSite(site string, host string, app http.Handler) (http.Handler, erro
 		rel := strings.TrimPrefix(r.URL.Path, "/launch/")
 		if rel == "" {
 			rel = "index.html"
+		}
+		if rel == "demo/" {
+			rel = "demo/index.html"
 		}
 		if !files[rel] || (r.Method != "GET" && r.Method != "HEAD") {
 			http.NotFound(w, r)
