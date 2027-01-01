@@ -136,6 +136,7 @@ summary:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 input:focus-visible,
+.notebook:focus-visible,
 .rail:focus-visible,
 .commands pre:focus-visible {
   outline: 3px solid #128cba;
@@ -1208,6 +1209,7 @@ nav a { padding-inline: clamp(12px, 1.4vw, 20px); }
 /* A single working notebook, framed by the same views as the native desk. */
 .crossing {
   isolation: isolate;
+  overflow: clip;
   position: relative;
   background-color: #142533;
   padding-block: clamp(24px, 4.5vw, 72px);
@@ -1232,6 +1234,7 @@ nav a { padding-inline: clamp(12px, 1.4vw, 20px); }
   font-weight: 580;
 }
 .desk {
+  position: relative;
   width: 100%;
   min-height: clamp(540px, 66svh, 860px);
   display: grid;
@@ -1241,38 +1244,21 @@ nav a { padding-inline: clamp(12px, 1.4vw, 20px); }
 .notebook {
   width: min(100%, 436px);
   color: var(--ink);
-  padding: 0 clamp(18px, 3vw, 32px) 28px;
+  padding: 28px clamp(18px, 3vw, 32px);
   border-radius: 33px;
   background: linear-gradient(150deg, color-mix(in srgb, var(--paper) 95%, transparent), color-mix(in srgb, var(--paper) 80%, transparent));
   -webkit-backdrop-filter: blur(30px) saturate(0.84);
   backdrop-filter: blur(30px) saturate(0.84);
   box-shadow: var(--rim), 0 23px 55px -18px #07131d77;
-}
-#grip {
-  display: grid;
-  width: 110px;
-  height: 44px;
-  place-items: center;
-  margin: 0 auto;
-  touch-action: none;
-  user-select: none;
   cursor: grab;
+  touch-action: pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
 }
-#grip::before {
-  content: '';
-  background-color: color-mix(in srgb, var(--ink) 47%, transparent);
-  border-radius: 6px;
-  height: 5px;
-  width: 40px;
-  box-shadow: 0 1px 1px #fff5, inset 0 1px 2px #0005;
-}
-#grip:active { cursor: grabbing; }
-#grip:active::before { background: var(--ink); }
+.notebook[data-moving] { cursor: grabbing; }
 @media (prefers-reduced-motion: no-preference) {
   .notebook { transition: box-shadow 180ms ease-out; }
-  .notebook:has(#grip:active) { box-shadow: var(--rim), 0 28px 80px -12px #07131d88; }
-  #grip::before { transition: width 170ms ease-out; }
-  #grip:active::before { width: 54px; }
+  .notebook[data-moving] { box-shadow: var(--rim), 0 28px 80px -12px #07131d88; }
 }
 .notebook h2 { font-size: 32px; }
 .notebook p {
@@ -1297,6 +1283,9 @@ nav a { padding-inline: clamp(12px, 1.4vw, 20px); }
   color: var(--muted);
 }
 .notebook textarea {
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
   background: transparent;
   display: block;
   resize: vertical;
@@ -1330,15 +1319,17 @@ nav a { padding-inline: clamp(12px, 1.4vw, 20px); }
 .note-actions option { background-color: var(--paper); }
 .note-actions button:disabled { opacity: 0.58; cursor: default; }
 @media(max-width: 680px) {
-  .crossing .wrap { gap: clamp(112px, 22svh, 260px); }
-  .desk { min-height: 0; justify-items: center; }
+  /* Let the card travel into the open part of the photograph. */
+  .desk {
+    min-height: 0;
+    justify-items: center;
+    padding-top: calc(clamp(112px, 22svh, 260px) - 16px);
+  }
   .notebook { padding-block: 24px; border-radius: 24px; font-size: 16px; }
   .notebook .page { margin-block: 16px; padding: 14px; }
   .notebook textarea { min-height: 8.9em; }
   .note-actions > * { flex-grow: 1; }
   .note-actions select { padding-inline: 8px; }
-  #grip { display: none; }
-  .desk .notebook { transform: none !important; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .notebook, .view-finder { background: var(--paper); }

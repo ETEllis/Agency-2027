@@ -373,41 +373,84 @@ function setupFieldNotes() {
     viewFinder.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
   }));
 
-  // Only the grip captures a pointer. Editing and scrolling work normally.
-  const desk = document.querySelector('.desk');
-  const notebook = document.querySelector('.notebook');
-  const grip = $('grip');
-  let x = 0, y = 0, press;
-  function moveNotes(left, top) {
-    x = Math.max(0, Math.min(left, desk.clientWidth - notebook.offsetWidth));
-    const limit = Math.max(0, (desk.clientHeight - notebook.offsetHeight) / 2);
-    y = Math.max(-limit, Math.min(top, limit));
-    notebook.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+  enableNotebookDrag(document.querySelector('.desk'), document.querySelector('.notebook'));
+}
+
+function enableNotebookDrag(desk, card) {
+  let x = 0, y = 0, press, lastTap, draggedLabel;
+  const control = target => target.closest('textarea, select, input, button, a, [contenteditable]');
+  function move(left, top) {
+    // Layout offsets exclude the transform. Keep the whole surface in the photo,
+    // even when a keyboard, manual copy field or rotation changes the free space.
+    const minX = -card.offsetLeft, minY = -card.offsetTop;
+    x = Math.max(minX, Math.min(left, minX + desk.clientWidth - card.offsetWidth));
+    y = Math.max(minY, Math.min(top, minY + desk.clientHeight - card.offsetHeight));
+    card.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
   }
-  const fitNotes = new ResizeObserver(() => moveNotes(x, y));
-  fitNotes.observe(desk);
-  fitNotes.observe(notebook);
-  grip.addEventListener('pointerdown', e => {
-    if (!e.isPrimary || e.button !== 0) return;
-    grip.setPointerCapture(e.pointerId);
-    press = { x: e.clientX, y: e.clientY, left: x, top: y };
-  });
-  grip.addEventListener('pointermove', e => {
-    if (!press || !grip.hasPointerCapture(e.pointerId)) return;
-    const dx = e.clientX - press.x, dy = e.clientY - press.y;
-    if (Math.hypot(dx, dy) > 4) press.moved = true;
-    if (press.moved) moveNotes(press.left + dx, press.top + dy);
-  });
-  grip.addEventListener('click', e => {
-    if (!e.detail || !press?.moved) moveNotes(0, 0);
+  function release(e) {
+    if (!press || (e && press.id !== e.pointerId)) return;
+    const { target, id } = press;
     press = undefined;
+    card.removeAttribute('data-moving');
+    if (target.hasPointerCapture(id)) target.releasePointerCapture(id);
+  }
+  const fit = new ResizeObserver(() => {
+    release();
+    lastTap = undefined;
+    move(x, y);
   });
-  grip.addEventListener('keydown', e => {
-    const step = { ArrowRight: [32, 0], ArrowLeft: [-32, 0], ArrowUp: [0, -32], ArrowDown: [0, 32] }[e.key];
-    if (step) {
-      e.preventDefault();
-      moveNotes(x + step[0], y + step[1]);
+  fit.observe(desk, { box: 'border-box' });
+  fit.observe(card, { box: 'border-box' });
+
+  card.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0 || press) return;
+    draggedLabel = undefined;
+    if (control(e.target)) {
+      lastTap = undefined;
+      return;
     }
+    // Capture on the original target so a simple label tap still focuses its field.
+    e.target.setPointerCapture(e.pointerId);
+    press = { id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY, left: x, top: y };
+  });
+  card.addEventListener('pointermove', e => {
+    if (press?.id !== e.pointerId) return;
+    const dx = e.clientX - press.x, dy = e.clientY - press.y;
+    if (!press.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      press.moved = true;
+      lastTap = undefined;
+      card.setAttribute('data-moving', '');
+    }
+    move(press.left + dx, press.top + dy);
+  });
+  card.addEventListener('pointerup', e => {
+    if (press?.id !== e.pointerId) return;
+    if (press.moved) {
+      draggedLabel = press.target.closest('label');
+    } else if (lastTap && e.timeStamp - lastTap.time < 350 &&
+               Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 22) {
+      move(0, 0);
+      lastTap = undefined;
+    } else {
+      lastTap = { time: e.timeStamp, x: e.clientX, y: e.clientY };
+    }
+    release(e);
+  });
+  card.addEventListener('click', e => {
+    // A drag on the label must not focus the editor or open its keyboard.
+    if (e.detail && draggedLabel?.contains(e.target) && !control(e.target)) e.preventDefault();
+    draggedLabel = undefined;
+  });
+  card.addEventListener('lostpointercapture', release);
+  card.addEventListener('pointercancel', release);
+  card.addEventListener('keydown', e => {
+    if (e.target !== card || e.altKey || e.metaKey || e.ctrlKey || press) return;
+    const step = { ArrowRight: [32, 0], ArrowLeft: [-32, 0], ArrowUp: [0, -32], ArrowDown: [0, 32] }[e.key];
+    if (step) move(x + step[0], y + step[1]);
+    else if (['Home', 'Enter', ' '].includes(e.key)) move(0, 0);
+    else return;
+    e.preventDefault();
   });
 }
 setupFieldNotes();
