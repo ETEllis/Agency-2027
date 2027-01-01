@@ -1,0 +1,24 @@
+#!/bin/bash
+# Install only a pre-signed local Agency development build. Never creates a
+# profile, registers hardware, or chooses a device on the caller's behalf.
+set -euo pipefail
+if [[ $# -ne 2 || -z "$1" || ! -d "$2" ]]; then
+    echo "Usage: Scripts/install-signed-mobile DEVICE_IDENTIFIER SIGNED_APP" >&2
+    exit 2
+fi
+device="$1"
+app="$2"
+id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+[[ "$id" == "xyz.etellis.agency.studio" ]] || { echo "Unexpected bundle ID" >&2; exit 1; }
+[[ -f "$app/embedded.mobileprovision" ]] || { echo "Missing iOS development profile" >&2; exit 1; }
+codesign --verify --strict --verbose=2 "$app"
+security cms -D -i "$app/embedded.mobileprovision" | /usr/bin/python3 -c '
+import datetime, plistlib, sys
+profile = plistlib.load(sys.stdin.buffer)
+if not profile["Entitlements"].get("get-task-allow") or not profile.get("ProvisionedDevices"):
+    sys.exit("Expected a development profile for registered devices.")
+if profile["ExpirationDate"] <= datetime.datetime.utcnow():
+    sys.exit("The development profile has expired.")
+'
+xcrun devicectl device install app --device "$device" "$app"
+xcrun devicectl device process launch --device "$device" "$id"

@@ -1,0 +1,7 @@
+{
+  "name": "agency-studio-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node --test materials.test.mjs office.test.mjs"},
+  "devDependencies": {"playwright": "1.66.1", "axe-core": "4.11.1"}
+}

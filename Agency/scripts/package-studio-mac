@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Create a local review archive. Local ad hoc signing requires the explicit packaging option.
+set -euo pipefail
+umask 077
+embedded=
+if [[ $# == 5 && "$1" == --local-adhoc ]]; then
+    embedded="$2"
+    [[ -x "$embedded" ]] || { echo 'Missing embedded office executable.' >&2; exit 2; }
+    shift 2
+fi
+if [[ $# != 3 ]]; then
+    echo 'usage: scripts/package-studio-mac [--local-adhoc EMBEDDED_BINARY] AGENCY_BINARY Agency.app OUTPUT.zip' >&2
+    exit 2
+fi
+base="$(cd "$(dirname "$0")/.." && pwd)"
+[[ -x "$1" && -x "$2/Contents/MacOS/Agency" ]]
+if LC_ALL=C grep -aEq '/(Users|Volumes)/[^/]+/' "$2/Contents/MacOS/Agency"; then
+    echo 'Build the Release app with desktop/Agency/Scripts/build-apple before packaging.' >&2
+    exit 1
+fi
+dest="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
+stage="$(mktemp -d "${TMPDIR:-/tmp}/agency-mac.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+root="$stage/Agency"
+mkdir -p "$root/Notices" "$root/Docs"
+cp "$1" "$root/agency"
+cp -R "$2" "$root/Agency.app"
+cp "$base/LICENSE" "$base/NOTICE.md" "$base"/internal/studio/web/*-OFL.txt "$base"/internal/studio/web/*-LICENSE.txt "$root/Notices/"
+cp "$base"/docs/STUDIO*.md "$root/Docs/"
+if [[ -f "$base/THIRD_PARTY_NOTICES.txt" ]];then cp "$base/THIRD_PARTY_NOTICES.txt" "$root/Notices/";fi
+cp "$base"/desktop/Agency/Bundle/*.command "$base/desktop/Agency/Bundle/Start here.txt" "$root/"
+chmod 755 "$root"/*.command "$root/agency"
+app="$root/Agency.app"
+if [[ -n "$embedded" ]]; then
+    /usr/bin/plutil -replace CFBundleVersion -string 5 "$app/Contents/Info.plist"
+    mkdir -p "$app/Contents/Helpers"
+    cp -p "$embedded" "$app/Contents/Helpers/agency"
+    /usr/bin/codesign --verify --strict "$app/Contents/Helpers/agency"
+    /usr/bin/codesign --force --sign - --timestamp=none "$app"
+fi
+# Refuse the original linker-only bundle instead of handing out a broken ZIP.
+if [[ ! -x "$app/Contents/Helpers/agency" ]] || ! /usr/bin/codesign --verify --strict --deep "$app"; then
+    echo 'The local app needs a sealed, embedded office. Supply a prepared bundle or explicitly request local ad hoc signing.' >&2
+    exit 1
+fi
+(cd "$root"; find . -type f -print0 | xargs -0 shasum -a 256 > "$stage/manifest")
+mv "$stage/manifest" "$root/Checksums.sha256"
+(cd "$stage"; COPYFILE_DISABLE=1 zip -X -q -r review.zip Agency)
+ditto -x -k "$stage/review.zip" "$stage/verify"
+(cd "$stage/verify/Agency"; shasum -a 256 -c Checksums.sha256 >/dev/null; /usr/bin/codesign --verify --strict --deep Agency.app)
+mv "$stage/review.zip" "$dest"
+unzip -tq "$dest"
+shasum -a 256 "$dest"

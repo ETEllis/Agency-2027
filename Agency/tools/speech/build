@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+prefix="${WHISPER_PREFIX:-/opt/homebrew/opt/whisper.cpp}"
+ggml="${GGML_PREFIX:-/opt/homebrew/opt/ggml}"
+dir="$(cd "$(dirname "$0")" && pwd)"
+out="${1:-$dir/agency-listen}"
+"${CXX:-c++}" -std=c++17 -O2 -I"$prefix/include" -I"$ggml/include" \
+  "$dir/agency-listen.cpp" -L"$prefix/lib" -L"$ggml/lib" -lwhisper -lggml -lggml-base \
+  "-Wl,-rpath,$prefix/lib" "-Wl,-rpath,$ggml/lib" -o "$out"

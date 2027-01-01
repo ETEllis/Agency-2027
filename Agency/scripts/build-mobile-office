@@ -1,0 +1,33 @@
+#!/bin/bash
+# Generate libraries outside source control. The mobile clients use the same
+# Go office and stores as the desktop, without a separate daemon or JIT.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+target="$1";out="$2"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+export CGO_ENABLED=1 GOARCH=arm64
+case "$target" in
+  ios)
+    export GOOS=ios
+    export CC="$(xcrun --sdk iphoneos --find clang)"
+    sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+    export CGO_CFLAGS="-isysroot $sdk -target arm64-apple-ios27.0 -O2"
+    export CGO_LDFLAGS="-isysroot $sdk -target arm64-apple-ios27.0 -framework CoreFoundation -framework Security"
+    go build -buildmode=c-archive -buildvcs=false -trimpath -ldflags="-s -w" -o "$out/libagencyoffice.a" ./clients/embedded
+    ;;
+  android)
+    export GOOS=android
+    : "$ANDROID_NDK_HOME"
+    case "$(uname)" in Darwin) host=darwin-x86_64 ;; Linux) host=linux-x86_64 ;; *) exit 2;; esac
+    arch="aarch64"; abi="arm64-v8a"
+    if [[ "$3" == amd64 ]]; then export GOARCH=amd64;arch="x86_64";abi="x86_64";fi
+    # Giving CC a short name on PATH also supports SDKs on volumes with spaces.
+    export PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host/bin:$PATH"
+    export CC="$arch-linux-android29-clang"
+    export CGO_LDFLAGS="-Wl,-z,max-page-size=16384"
+    mkdir -p "$out/$abi"
+    go build -buildmode=c-shared -buildvcs=false -trimpath -ldflags="-s -w" -o "$out/$abi/libagencyoffice.so" ./clients/embedded
+    ;;
+  *) echo "Choose ios or android and an output directory." >&2; exit 2;;
+esac

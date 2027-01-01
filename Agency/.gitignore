@@ -1,0 +1,83 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool, specifically when used with LiteIDE
+*.out
+
+# Dependency directories (remove the comment below to include it)
+# vendor/
+
+# Go workspace file
+go.work
+
+# IDE specific files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS specific files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+*.log
+
+# Binary output directory
+/bin/
+/dist/
+/agency
+/desktop/Agency/.build/
+
+# Local scratch/cache output
+/.tmp/
+
+# Local agent/planning traces; keep public release commits intentional
+/.omx/
+/task_plan.md
+/findings.md
+/progress.md
+/guardrails.md
+/prd.json
+
+# Local environment variables
+.env
+.env.local
+
+.teamcode/
+.opencode/
+
+opencode
+opencode.md
+teamcode.md
+teamcode
+teamcode
+
+# Studio host state, device identities and review materials
+/private/
+**/owner.token
+**/office.sqlite*
+**/office-key.pem
+**/office.pem
+**/contact.json
+**/voice/transcripts/
+**/agency-host-bundle/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+**/.swiftpm/
+**/xcuserdata/
+**/DerivedData/
+# Local review downloads are assembled after the source build.
+/launch/site/downloads/

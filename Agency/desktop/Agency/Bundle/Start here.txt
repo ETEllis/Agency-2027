@@ -1,0 +1,22 @@
+AGENCY
+Your intent, multiplied.
+
+Private Mac review · Apple silicon · macOS 27 or later
+This build carries a local ad hoc signature. It has no Developer ID or Apple notarization.
+Use the local build on the review Mac. Do not distribute it or override a security warning.
+
+Open Agency.app to start the office on this Mac. It opens directly in the native interface.
+Choose ChatGPT, a local model or a model API in Setup. The app discovers reasoning levels and lets you test the model before use. Configure your Director in the voice step. Voice service keys are separate from ChatGPT. You can reopen Setup in Settings. Link my device grants an owner invitation that works once, for five minutes, with a nearby device. Use only with a device you trust.
+
+Checkout rehearsal
+can run without a model if Go 1.24 or later is installed. Terminal office.command opens
+the same office in Terminal while the app is running.
+
+Quit Agency with Command-Q to stop the local host. Reopening the app keeps your work.
+If you prefer the browser, quit the app, then open Start Agency.command. Leave that
+window running. Open the Mac app.command connects to that office while it runs.
+Control-C in that Terminal window stops the host. Only one host runs at a time.
+
+An extracted copy defaults to ~/.agency/studio. AGENCY_STUDIO_HOME selects another
+private folder. A saved device pairing takes priority over starting a new local host.
+Never share an owner token. Use Settings to pair another device with limited access.

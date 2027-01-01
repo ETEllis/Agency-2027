@@ -1,0 +1,36 @@
+[Unit]
+Description=Agency Studio private office
+After=network-online.target
+Wants=network-online.target
+ConditionFileIsExecutable=/opt/agency-studio/agency
+
+[Service]
+Type=simple
+User=agency-studio
+Group=agency-studio
+StateDirectory=agency-studio
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/agency-studio
+Environment=HOME=/var/lib/agency-studio GOMAXPROCS=2 GOMEMLIMIT=256MiB
+EnvironmentFile=-/etc/agency-studio/agency.env
+ExecStart=/opt/agency-studio/agency studio serve --home /var/lib/agency-studio --listen 127.0.0.1:7463
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectControlGroups=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+InaccessiblePaths=-/var/lib/agency-edge
+ReadWritePaths=/var/lib/agency-studio
+
+[Install]
+WantedBy=multi-user.target

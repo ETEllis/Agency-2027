@@ -1,0 +1,37 @@
+[Unit]
+Description=Agency Studio TLS edge
+After=network-online.target agency-studio.service
+Wants=network-online.target agency-studio.service
+ConditionFileIsExecutable=/opt/agency-studio/caddy
+
+[Service]
+Type=simple
+User=agency-edge
+Group=agency-edge
+StateDirectory=agency-edge
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/agency-edge
+Environment=HOME=/var/lib/agency-edge XDG_CONFIG_HOME=/var/lib/agency-edge/config XDG_DATA_HOME=/var/lib/agency-edge/data GOMAXPROCS=2 GOMEMLIMIT=128MiB
+ExecStartPre=/opt/agency-studio/caddy validate --config /etc/agency-studio/Caddyfile --adapter caddyfile
+ExecStart=/opt/agency-studio/caddy run --config /etc/agency-studio/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectControlGroups=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+InaccessiblePaths=-/var/lib/agency-studio -/etc/agency-studio/agency.env
+ReadWritePaths=/var/lib/agency-edge
+
+[Install]
+WantedBy=multi-user.target

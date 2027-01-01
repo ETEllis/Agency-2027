@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Make an arm64 inspection bundle using verified app icon files.
+
+No signing, entitlement changes, account access, deployment or launch. Normal
+builds use Scripts/build-apple. This path can operate without running actool.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import tempfile
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("output", type=Path)
+parser.add_argument("target", choices=("mac","mobile"))
+parser.add_argument("icons", type=Path, help="Previous build's icon resource directory")
+parser.add_argument("manifest", type=Path, help="Reviewed JSON of SHA-256 hashes by platform and icon filename")
+args = parser.parse_args()
+base = Path(__file__).resolve().parent.parent
+developer = Path(os.environ.get("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer"))
+tools = developer / "Toolchains/XcodeDefault.xctoolchain/usr/bin"
+mac = args.target == "mac"
+platform = "MacOSX" if mac else "iPhoneOS"
+sdk = developer / f"Platforms/{platform}.platform/Developer/SDKs/{platform}27.0.sdk"
+target = "arm64-apple-macosx27.0" if mac else "arm64-apple-ios27.0"
+icons = ["AppIcon.icns"] if mac else ["AppIcon60x60@2x.png", "AppIcon76x76@2x~ipad.png"]
+out = args.output.resolve()
+result = out / args.target / "Agency.app"
+if result.exists():
+    raise SystemExit(f"Destination already present. Choose a fresh output folder instead of replacing {result}.")
+if not sdk.is_dir():
+    raise SystemExit("This check requires the matching Apple SDK 27.0.")
+known = json.loads(args.manifest.read_text())[args.target]
+catalog = "Assets.car" in known
+if catalog:
+    icons.append("Assets.car")
+if set(icons) != set(known):
+    raise SystemExit("Provide exactly the approved platform icons, with an optional matching compiled catalog.")
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+for name in icons:
+    resource = args.icons / name
+    if resource.is_symlink() or digest(resource) != known.get(name):
+        raise SystemExit(f"Unverified icon resource {name}")
+
+out.mkdir(parents=True,exist_ok=True)
+result.parent.mkdir(parents=True,exist_ok=True)
+tmp = out / "tmp"
+cache = out / "modules"
+cache.mkdir(exist_ok=True)
+tmp.mkdir(exist_ok=True)
+env = os.environ.copy()
+env.update(TMPDIR=str(tmp)+"/", TMP=str(tmp), TEMP=str(tmp), SDKROOT=str(sdk),
+           DEVELOPER_DIR=str(developer), CLANG_MODULE_CACHE_PATH=str(cache), SWIFT_MODULECACHE_PATH=str(cache))
+env["PATH"] = str(tools) + ":" + str(developer/"usr/bin") + ":" + env["PATH"]
+with tempfile.TemporaryDirectory(dir=tmp) as scratch:
+    app = Path(scratch) / "Agency.app"
+    appinfo = app/"Contents" if mac else app
+    executable = appinfo/"MacOS"/"Agency" if mac else appinfo/"Agency"
+    assets = appinfo/"Resources" if mac else appinfo
+    assets.mkdir(parents=True,exist_ok=True)
+    executable.parent.mkdir(parents=True,exist_ok=True)
+    sources = sorted((base/"Sources/Agency").rglob("*.swift"))
+    command = [str(tools/"swiftc"), "-parse-as-library", "-emit-executable", "-swift-version", "6",
+               "-module-name", "Agency", "-target", target, "-sdk", str(sdk),
+               "-module-cache-path", str(cache), "-tools-directory", str(tools), "-j1", "-Osize"]
+    if not mac:
+        command += ["-Xlinker","-no_adhoc_codesign"]
+    print("Compiling",len(sources),"files for",target,flush=True)
+    subprocess.run(command + [str(p) for p in sources] + ["-o",str(executable)],check=True,env=env,cwd=scratch)
+    info = plistlib.loads((base/("Info.plist" if mac else "MobileInfo.plist")).read_bytes())
+    info.update(CFBundleIdentifier="xyz.etellis.agency.studio.mac" if mac else "xyz.etellis.agency.studio",
+                CFBundleDisplayName="Agency", CFBundleName="Agency", CFBundleExecutable="Agency",
+                CFBundleVersion="1", CFBundleShortVersionString="2.0.0", CFBundleSupportedPlatforms=[platform],
+                DTPlatformName=platform.lower(), DTPlatformVersion="27.0", DTSDKName=platform.lower()+"27.0")
+    if mac:
+        info.update(LSMinimumSystemVersion="27.0", CFBundleIconFile="AppIcon.icns")
+        if catalog: info["CFBundleIconName"]="AppIcon"
+    else:
+        info.update(MinimumOSVersion="27.0", UIDeviceFamily=[1,2], UIRequiredDeviceCapabilities=["arm64"])
+        for key, names in [("CFBundleIcons",["AppIcon60x60"]),("CFBundleIcons~ipad",["AppIcon60x60","AppIcon76x76"])]:
+            primary={"CFBundleIconFiles":names}
+            if catalog: primary["CFBundleIconName"]="AppIcon"
+            info[key]={"CFBundlePrimaryIcon":primary}
+    if "$(" in str(info):
+        raise SystemExit("Unresolved plist build setting.")
+    (appinfo/"Info.plist").write_bytes(plistlib.dumps(info,fmt=plistlib.FMT_BINARY))
+    (appinfo/"PkgInfo").write_bytes(b"APPL????")
+    for name in icons:
+        shutil.copyfile(args.icons/name,assets/name)
+        if digest(assets/name) != known[name]: raise SystemExit("Icon changed while copying.")
+    for name in ["Coast.jpg","Coast-night.jpg","Coast-portrait.jpg","Coast-portrait-night.jpg",
+                 "AgencySignature.ttf","OFL.txt","Orbit.jpg","Reach.jpg","Veil.jpg"]:
+        shutil.copyfile(base/"Sources/Agency/Backdrop"/name,assets/name)
+    for cue in (base/"Sources/Agency/Backdrop").glob("agency_*.wav"):
+        shutil.copyfile(cue,assets/cue.name)
+    receipt = {
+        "tool":"swiftc", "target":target, "sdk":sdk.name, "icons":known,
+        "iconMode":"catalog" if catalog else "standalone",
+        "sources":{str(s.relative_to(base)):digest(s) for s in sources},
+        "files":{str(f.relative_to(app)):digest(f) for f in sorted(app.rglob("*")) if f.is_file()}
+    }
+    app.rename(result)
+    (result.parent/"direct-build.json").write_text(json.dumps(receipt,indent=2)+"\n")
+    print("Built",result)

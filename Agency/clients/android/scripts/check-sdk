@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p "$1"
+out="$(cd "$1" && pwd)"
+jar="$ANDROID_HOME/platforms/android-37.2/android.jar"
+work=$(mktemp -d "$out/hostcheck.XXXXXX")
+export TMPDIR="$work/"
+"$JAVA_HOME/bin/javac" -J-Xmx128m -encoding UTF-8 -cp "$jar" -d "$work" \
+    app/src/main/java/xyz/etellis/agency/studio/OfficeClient.java tests/OfficeClientCheck.java
+"$JAVA_HOME/bin/java" -Xmx96m -cp "$work:$jar" xyz.etellis.agency.studio.OfficeClientCheck

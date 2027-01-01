@@ -1,0 +1,26 @@
+version: 2
+project_name: agency
+builds:
+  - binary: agency
+    main: .
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/ETEllis/teamcode/internal/version.Version={{.Version}}
+archives:
+  - formats: ["tar.gz"]
+    name_template: "agency-{{ .Os }}-{{ .Arch }}"
+    files:
+      - LICENSE
+      - NOTICE.md
+      - README.md
+      - docs/STUDIO*.md
+      - internal/studio/web/*-OFL.txt
+checksum:
+  name_template: checksums.txt
+snapshot:
+  version_template: "0.0.0-{{ .Timestamp }}"
+release:
+  disable: true

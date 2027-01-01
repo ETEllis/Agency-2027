@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Offline deployment planner for a dedicated Agency coordination host."""
+
+import argparse
+import base64
+import configparser
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import subprocess
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
+
+HERE = Path(__file__).resolve().parent
+CATALOG = HERE.parents[1] / "internal" / "studio" / "hosting.json"
+ARCH = {"amd64": 62, "arm64": 183}
+
+
+def catalog():
+    with CATALOG.open(encoding="utf8") as f:
+        data = json.load(f)
+    return {entry["id"]: entry for entry in data["plans"]}
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for buf in iter(lambda: f.read(1 << 20), b""):
+            h.update(buf)
+    return h.hexdigest()
+
+
+def hostname(raw):
+    name = raw.strip().lower().rstrip(".")
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("use a DNS name matching the proxy's TLS certificate")
+    labels = name.split(".")
+    if (len(name) > 253 or len(labels) < 2 or labels[-1].isdigit()
+            or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", item) for item in labels)):
+        raise ValueError("provide a plain DNS hostname, without a scheme, path or port")
+    return name
+
+
+def linux_arch(path):
+    # Verify the ELF class, byte order, executable type and target CPU locally.
+    with path.open("rb") as f:
+        hdr = f.read(64)
+    if (len(hdr) != 64 or hdr[:6] != b"\x7fELF\x02\x01"
+            or int.from_bytes(hdr[16:18], "little") not in (2, 3)):
+        raise ValueError("choose a Linux amd64 or arm64 executable")
+    machine = int.from_bytes(hdr[18:20], "little")
+    for arch, code in ARCH.items():
+        if machine == code:
+            return arch
+    raise ValueError("this binary targets an unsupported CPU")
+
+
+def describe(entry):
+    print(entry["name"], "·", entry["shape"])
+    print(", ".join(entry["regions"]))
+    print(entry["terms"], entry["estimate"])
+    for item in entry["limits"]:
+        print("•", item)
+    for i, item in enumerate(entry["steps"], 1):
+        print(f"{i}.", item)
+    print(entry["cleanup"])
+    for url in entry["sources"]:
+        print(url)
+
+
+def write(out, name, data, mode=0o600):
+    target = out / name
+    with target.open("x", encoding="utf8") as f:
+        f.write(data)
+    target.chmod(mode)
+
+
+def prepare(args, entry):
+    domain = hostname(args.domain)
+    arch = args.arch
+    if args.binary:
+        actual = linux_arch(args.binary)
+        if arch and arch != actual:
+            raise ValueError("chosen architecture differs from the executable")
+        arch = actual
+        digest = sha(args.binary)
+    else:
+        if not arch or not re.fullmatch(r"[0-9a-f]{64}", args.sha256):
+            raise ValueError("a digest-only plan requires --arch and 64 lowercase SHA-256 digits")
+        digest = args.sha256
+    out = args.out.absolute()
+    if out.exists() or out.is_symlink():
+        raise ValueError("use a new output directory for each bundle")
+    # Bootstrap prepares the OS only. Credentials and the actual binary never
+    # travel inside instance metadata or a provider's startup logs.
+    startup = (HERE / "startup.sh").read_text()
+    cloud_config = {
+        "write_files": [{
+            "path": "/usr/local/sbin/agency-bootstrap",
+            "owner": "root:root", "permissions": "0700",
+            "encoding": "b64",
+            "content": base64.b64encode(startup.encode()).decode("ascii")
+        }],
+        "runcmd": [["/usr/local/sbin/agency-bootstrap"]]
+    }
+    # JSON objects are also valid YAML mappings. This avoids double-escaping
+    # quotes, $ variables or shell metacharacters in cloud-init.
+    cloud = "#cloud-config\n" + json.dumps(cloud_config, indent=2) + "\n"
+    if max(len(startup.encode()), len(cloud.encode())) > 16384:
+        raise ValueError("bootstrap exceeds the smallest instance user-data limit")
+    out.mkdir(mode=0o700, parents=True)
+    try:
+        write(out, "cloud-init.yaml", cloud)
+        write(out, "startup.sh", startup, 0o700)
+        for file in ("agency-studio.service", "agency-edge.service", "Caddyfile", "apply.sh", "remove.sh"):
+            template = (HERE / file).read_text(encoding="utf8")
+            rendered = template.replace("@DOMAIN@", domain).replace("@ARCH@", arch).replace("@SHA256@", digest)
+            write(out, file, rendered, 0o700 if file.endswith(".sh") else 0o600)
+        if args.binary:
+            shutil.copyfile(args.binary, out / "agency")
+            (out / "agency").chmod(0o700)
+            if sha(out / "agency") != digest:
+                raise ValueError("executable changed during packaging")
+        plan = dict(provider=entry["id"], architecture=arch, domain=domain, sha256=digest,
+                    startup="cloud-init.yaml" if entry["id"] == "oracle" else "startup.sh",
+                    status="prepared", binaryIncluded=bool(args.binary), eligibility="unverified")
+        write(out, "plan.json", json.dumps(plan, indent=2) + "\n")
+        hashes = [f"{digest}  agency"]
+        hashes += [f"{sha(f)}  {f.name}" for f in sorted(out.iterdir()) if f.name != "agency"]
+        write(out, "SHA256SUMS", "\n".join(hashes) + "\n")
+    except Exception:
+        # No pre-existing directory can reach this branch.
+        shutil.rmtree(out)
+        raise
+    print(f"Prepared {entry['name']} bundle in {out} for {arch}. No cloud resources created.")
+    if not args.binary:
+        print("Supply the matching Linux binary as agency before applying.")
+    print("Review the provider estimate, DNS, firewall, metadata and SHA256SUMS before installation.")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def verify(out):
+    """Preflight a rendered bundle without network access, sudo or a VM."""
+    names = {"agency", "apply.sh", "startup.sh", "remove.sh", "Caddyfile",
+             "cloud-init.yaml", "plan.json", "agency-studio.service", "agency-edge.service"}
+    if any(f.is_symlink() or not f.is_file() or f.name not in names | {"SHA256SUMS"} for f in out.iterdir()):
+        raise ValueError("bundle contains an unexpected path")
+    seen = set()
+    hashes = {}
+    for line in (out / "SHA256SUMS").read_text().splitlines():
+        digest, sep, name = line.partition("  ")
+        if not sep or name not in names or name in seen or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("invalid checksum manifest")
+        seen.add(name)
+        hashes[name] = digest
+        file = out / name
+        if name == "agency" and not file.exists():
+            continue
+        if sha(file) != digest:
+            raise ValueError(f"checksum mismatch for {name}")
+    if seen != names:
+        raise ValueError("incomplete checksum manifest")
+    plan = json.loads((out / "plan.json").read_text())
+    if plan["provider"] not in catalog() or plan["architecture"] not in ARCH or plan["sha256"] != hashes["agency"]:
+        raise ValueError("inconsistent deployment plan")
+    domain = hostname(plan["domain"])
+    if (out / "agency").exists() and linux_arch(out / "agency") != plan["architecture"]:
+        raise ValueError("wrong CPU for deployment")
+    for name in ("apply.sh", "startup.sh", "remove.sh"):
+        subprocess.run(["bash", "-n", str(out / name)], check=True)
+    apply = (out / "apply.sh").read_text()
+    if domain not in apply or hashes["agency"] not in apply:
+        raise ValueError("installer does not match deployment plan")
+    file = (out / "cloud-init.yaml").read_text()
+    if not file.startswith("#cloud-config\n") or len(file.encode()) > 16384:
+        raise ValueError("invalid cloud-init header or size")
+    config = json.loads(file.split("\n",1)[1])
+    wf = config["write_files"][0]
+    if (wf["path"] != "/usr/local/sbin/agency-bootstrap" or wf["permissions"] != "0700"
+            or wf["owner"] != "root:root" or config["runcmd"] != [[wf["path"]]]
+            or base64.b64decode(wf["content"], validate=True) != (out / "startup.sh").read_bytes()):
+        raise ValueError("cloud-init payload differs from bootstrap")
+    for name in ("agency-studio", "agency-edge"):
+        unit = configparser.ConfigParser(interpolation=None)
+        unit.read(out / (name + ".service"))
+        if unit["Service"]["User"] != name or not unit.getboolean("Service", "NoNewPrivileges"):
+            raise ValueError("invalid service account or isolation")
+    if "--listen 127.0.0.1:7463" not in (out / "agency-studio.service").read_text():
+        raise ValueError("host must bind to loopback")
+    caddy = (out / "Caddyfile").read_text()
+    if domain + " {" not in caddy or "reverse_proxy 127.0.0.1:7463" not in caddy:
+        raise ValueError("incorrect edge mapping")
+    if shutil.which("caddy"):
+        subprocess.run(["caddy", "adapt", "--config", str(out / "Caddyfile"), "--adapter", "caddyfile"],
+                       check=True, stdout=subprocess.DEVNULL)
+    print(json.dumps({"preflight": "ok", "domain": domain, "provider": plan["provider"],
+                      "binary": "verified" if (out / "agency").exists() else "missing",
+                      "caddy": "adapted" if shutil.which("caddy") else "template-only"}))
+
+
+def doctor(raw):
+    address = urlsplit(raw)
+    if (not address.hostname or address.username or address.password or address.query
+            or address.fragment or address.path not in ("", "/")
+            or address.netloc.strip() != address.netloc):
+        raise ValueError("supply a bare HTTPS origin without credentials")
+    if address.scheme != "https":
+        if address.scheme != "http" or address.hostname not in ("127.0.0.1", "::1"):
+            raise ValueError("remote checks require verified HTTPS")
+    # No bearer tokens, redirect following, proxy credentials or account actions.
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    origin = raw.rstrip("/")
+    with opener.open(origin + "/health", timeout=8) as response:
+        data = json.loads(response.read(4097))
+        if response.status != 200 or data.get("service") != "agency" or data.get("ok") is not True:
+            raise ValueError("unexpected Agency health response")
+    try:
+        with opener.open(origin + "/api/state", timeout=8):
+            raise ValueError("unauthenticated state request succeeded, do not expose this host")
+    except HTTPError as err:
+        err.close()
+        if err.code != 401:
+            raise ValueError(f"expected a 401 for private state, received {err.code}") from err
+    print(json.dumps({"origin": origin, "service": "agency", "ok": True, "tls": address.scheme == "https",
+                      "privateStateWithoutToken": 401, "version": data.get("version")}))
+
+
+def main():
+    plans = catalog()
+    parser = argparse.ArgumentParser(description=__doc__)
+    cli = parser.add_subparsers(dest="command", required=True)
+    inspect = cli.add_parser("plan", help="compare verified public offers offline")
+    inspect.add_argument("provider", choices=plans, nargs="?")
+    inspect.add_argument("--json", action="store_true")
+    prep = cli.add_parser("prepare", help="render a deployment without provisioning it")
+    prep.add_argument("provider", choices=plans)
+    prep.add_argument("--domain", required=True)
+    prep.add_argument("--arch", choices=ARCH)
+    source = prep.add_mutually_exclusive_group(required=True)
+    source.add_argument("--binary", type=Path)
+    source.add_argument("--sha256")
+    prep.add_argument("--out", type=Path, required=True)
+    validate = cli.add_parser("verify", help="check a prepared bundle offline")
+    validate.add_argument("directory", type=Path)
+    check = cli.add_parser("doctor", help="verify health and private-state access policy")
+    check.add_argument("origin")
+    remove = cli.add_parser("remove", help="show safe removal steps without changing a host")
+    remove.add_argument("provider", choices=plans)
+    args = parser.parse_args()
+    if args.command == "plan":
+        selected = [plans[args.provider]] if args.provider else list(plans.values())
+        if args.json:
+            print(json.dumps(selected, indent=2, ensure_ascii=False))
+        else:
+            print("Check account eligibility, actual capacity, expiry and final price before creating a server.\n")
+            for plan in selected:
+                describe(plan)
+                print()
+    elif args.command == "verify":
+        verify(args.directory)
+    elif args.command == "doctor":
+        doctor(args.origin)
+    elif args.command == "remove":
+        print("On the target host, review sudo /opt/agency-studio/remove.sh --confirm")
+        print("The script retains office data and private certificates. No cloud resources are removed.")
+        print(plans[args.provider]["cleanup"])
+    else:
+        prepare(args, plans[args.provider])
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        main()
+    except (OSError, URLError, ValueError, TypeError, KeyError, IndexError, configparser.Error, subprocess.CalledProcessError) as exc:
+        sys.exit(f"Agency host: {exc}")

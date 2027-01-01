@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Agency</string>
+    <string name="tagline">Your intent, multiplied.</string>
+    <string name="director">Talk to Director</string>
+</resources>

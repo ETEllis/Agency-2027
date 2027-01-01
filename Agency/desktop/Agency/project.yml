@@ -1,0 +1,60 @@
+name: Agency
+options:
+  minimumXcodeGenVersion: 2.42.0
+  bundleIdPrefix: xyz.etellis.agency
+  createIntermediateGroups: true
+  developmentLanguage: en
+  deploymentTarget:
+    macOS: '27.0'
+    iOS: '27.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: '2.0.0'
+    CURRENT_PROJECT_VERSION: '1'
+    PRODUCT_NAME: Agency
+    GENERATE_INFOPLIST_FILE: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ENABLE_PREVIEWS: YES
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    INFOPLIST_FILE: Info.plist
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    DEAD_CODE_STRIPPING: YES
+targets:
+  Agency Mac:
+    type: application
+    platform: macOS
+    sources: [Sources/Agency, Artwork/Mac.xcassets]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.etellis.agency.studio.mac
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Agency.entitlements
+  Agency Mobile:
+    type: application
+    platform: iOS
+    sources: [Sources/Agency, Artwork/Mobile.xcassets]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.etellis.agency.studio
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # The original 27.0 SDK supports resizing. Reserved regions arrived in 27.1.
+        AGENCY_REGION_API: AGENCY_RESERVED_REGIONS
+        "AGENCY_REGION_API[sdk=iphoneos27.0*]": ""
+        "AGENCY_REGION_API[sdk=iphonesimulator27.0*]": ""
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(AGENCY_REGION_API)"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        INFOPLIST_FILE: MobileInfo.plist
+schemes:
+  Agency Mac:
+    build:
+      targets:
+        Agency Mac: all
+  Agency Mobile:
+    build:
+      targets:
+        Agency Mobile: all

@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "verified": "2027-01-01",
+  "currency": "USD",
+  "plans": [
+    {
+      "id": "aws",
+      "name": "AWS Lightsail",
+      "shape": "Linux Micro · 1 GB RAM · 40 GB SSD · public IPv4",
+      "regions": ["us-east-2", "us-east-1", "us-west-2"],
+      "terms": "Eligible new AWS accounts receive $100 and can earn up to $100 more. The Free plan ends after six months or credit exhaustion. Check Lightsail eligibility and your own expiration in Billing.",
+      "estimate": "$7 per month for the US Linux IPv4 bundle before credits, tax or extras. The IPv6-only alternative is $5 if every required client and upstream supports it.",
+      "limits": [
+        "Confirm bundle availability, plan restrictions and price in the selected region.",
+        "The US Micro bundle includes 2 TB transfer. Snapshots, excess traffic and unused addresses can add charges.",
+        "Stopped instances still accrue charges. Use this size for coordination and keep large models on approved hosts."
+      ],
+      "steps": [
+        "Choose an OS-only Ubuntu 24.04 Linux instance. Confirm the quote and set a billing alert.",
+        "Use startup.sh as the Lightsail launch script. Restrict SSH to your administrator IP, allow web ports 80 and 443 and leave 7463 closed.",
+        "Attach a stable address, point DNS, and finish the signed-in upload and health check in docs/STUDIO_HOSTING.md."
+      ],
+      "cleanup": "Export the office and remove the services. Delete the Lightsail instance, then review addresses, snapshots, disks and DNS for remaining charges.",
+      "source": "https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html",
+      "sources": [
+        "https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html",
+        "https://docs.aws.amazon.com/general/latest/gr/lightsail.html",
+        "https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html",
+        "https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-frequently-asked-questions-faq-billing-and-account-management.html",
+        "https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-configure-server-additional-data-shell-script.html"
+      ]
+    },
+    {
+      "id": "gcp",
+      "name": "Google Compute Engine",
+      "shape": "e2-micro · standard persistent disk · non-preemptible",
+      "regions": ["us-central1", "us-west1", "us-east1"],
+      "terms": "Eligible users may receive a $300 trial credit for 90 days. The separate Free Tier uses a shared monthly allowance. Verify billing eligibility, quota and zonal capacity.",
+      "estimate": "Eligible compute and disk time may be covered. A standard VM IPv4 address at $0.005 per hour adds about $3.65 per 730 hours before any credits. Egress, snapshots and extra disks cost more.",
+      "limits": [
+        "One VM-month of e2-micro use across eligible regions, shared by instance hours. Use a standard persistent disk, up to 30 GB-months.",
+        "The network allowance includes 1 GB monthly outbound from North America with destination exclusions for China and Australia.",
+        "A public address or another reachable ingress path is required. Keep inference off this small host."
+      ],
+      "steps": [
+        "Confirm billing, unused allowances and zone availability. Choose Ubuntu 24.04, e2-micro and a standard persistent disk.",
+        "Use startup.sh as the Linux startup script. Disable unnecessary instance permissions and restrict SSH. Allow only ports 80 and 443 for public web traffic.",
+        "Review the price estimate, assign DNS to the VM address, then upload the host files and verify HTTPS."
+      ],
+      "cleanup": "Export the office and remove the services. Delete the instance, unused persistent disks, reserved addresses, snapshots, dedicated firewall rules and DNS entries.",
+      "source": "https://docs.cloud.google.com/free/docs/free-cloud-features",
+      "sources": [
+        "https://docs.cloud.google.com/free/docs/free-cloud-features",
+        "https://cloud.google.com/vpc/network-pricing",
+        "https://docs.cloud.google.com/compute/docs/instances/startup-scripts/linux"
+      ]
+    },
+    {
+      "id": "oracle",
+      "name": "Oracle Cloud Infrastructure",
+      "shape": "VM.Standard.A1.Flex · ARM64 · 1 OCPU · 6 GB RAM",
+      "regions": ["Your tenancy’s home region"],
+      "terms": "Always Free depends on remaining home-region allowances and shape availability. A separate eligible $300 trial ends after 30 days or credit exhaustion.",
+      "estimate": "A1 compute can cost $0 inside the eligible pool. Confirm the console label and full bill estimate before creating anything. Additional resources and services can be billable.",
+      "limits": [
+        "A1 shares 1,500 OCPU-hours and 9,000 GB-hours each month. This configuration uses 744 OCPU-hours and 4,464 GB-hours in a 31-day month.",
+        "The tenancy shares 200 GB across eligible boot and block volumes. Capacity may be unavailable, and idle instances can be reclaimed.",
+        "A supported AMD VM.Standard.E2.1.Micro is a separate option with a different CPU architecture. Use the matching Linux artifact."
+      ],
+      "steps": [
+        "Check the home region and available capacity, confirm the Always Free label and select an ARM64 Ubuntu 24.04 image.",
+        "Choose a 50 GB boot volume if within quota. Supply cloud-init.yaml as launch user data and review both the subnet and OS firewall.",
+        "Allow public web traffic on 80 and 443, restrict SSH, configure DNS, upload the ARM64 file and test the connection."
+      ],
+      "cleanup": "Export the office and remove the services. Terminate the instance, explicitly review retained boot volumes, block volumes, backups, reserved IPs and DNS.",
+      "source": "https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm",
+      "sources": [
+        "https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm",
+        "https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm",
+        "https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/updatinginstancemetada.htm"
+      ]
+    },
+    {
+      "id": "vps",
+      "name": "Your Linux host",
+      "shape": "Dedicated Ubuntu 24.04 or Debian 12 · amd64 or arm64",
+      "regions": ["Choose a location you control"],
+      "terms": "Use an existing private or rented host. Confirm its terms, access path and retention policy. No provider signup is required by Agency.",
+      "estimate": "Use the actual quote for the server, DNS, backups, outbound traffic, addresses and inference. An existing host may have no incremental compute charge.",
+      "limits": [
+        "Use a dedicated machine with systemd, SSH access and a trusted Caddy package. Check CPU architecture, memory and disk before upload.",
+        "Public certificates need correct DNS and reachable challenge ports. For an isolated network use your organization's TLS gateway or a private trust anchor.",
+        "Restrict access to loopback port 7463. A host that cannot run your model can still schedule and coordinate work."
+      ],
+      "steps": [
+        "Confirm the machine is yours to administer and that ports 80 and 443 are available for Caddy.",
+        "Prepare the matching architecture bundle. For an existing VPS, use the reviewed bootstrap script directly instead of launch metadata.",
+        "Transfer files over verified SSH, run the owner-approved install and test health and authentication before pairing."
+      ],
+      "cleanup": "Back up the private office, run remove.sh, revoke access and remove dedicated DNS and firewall entries. Review compute and storage billing separately.",
+      "source": "https://caddyserver.com/docs/automatic-https",
+      "sources": [
+        "https://caddyserver.com/docs/automatic-https",
+        "https://caddyserver.com/docs/caddyfile/directives/reverse_proxy",
+        "https://caddyserver.com/docs/running"
+      ]
+    }
+  ]
+}

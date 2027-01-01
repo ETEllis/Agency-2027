@@ -1,0 +1,51 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace = 'xyz.etellis.agency.studio'
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    buildToolsVersion = '37.0.0'
+
+    defaultConfig {
+        applicationId = 'xyz.etellis.agency.studio'
+        minSdk = 29
+        targetSdk = 37
+        versionCode = 1
+        versionName = '2.0.0'
+    }
+    buildTypes {
+        debug { signingConfig = null }
+        release { minifyEnabled = false }
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            maxParallelForks = 1
+            maxHeapSize = "448m"
+            // Use an existing verified Android framework when running offline.
+            def runtime = System.getenv("ROBOLECTRIC_DEPENDENCY_DIR")
+            if (runtime) {
+                systemProperty "robolectric.dependency.dir", runtime
+                systemProperty "robolectric.offline", "true"
+            }
+            systemProperty "robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2"
+        }
+    }
+    def nativeDir = System.getenv("AGENCY_ANDROID_OFFICE")
+    if (nativeDir) {
+        sourceSets.main.jniLibs.srcDirs = [nativeDir]
+    }
+    packaging {
+        jniLibs { useLegacyPackaging = false }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+}

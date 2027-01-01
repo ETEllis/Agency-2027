@@ -1,0 +1,58 @@
+#!/bin/bash
+# Local build only. No developer account access, provisioning, signing or install.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $# != 2 ]]; then
+    echo "Use Scripts/build-apple OUTPUT_DIRECTORY mac|mobile|simulator" >&2
+    exit 2
+fi
+mkdir -p "$1"
+sdk=iphoneos
+[[ "$2" != mac ]] || sdk=macosx
+[[ "$2" != simulator ]] || sdk=iphonesimulator
+version="$(xcrun --sdk "$sdk" --show-sdk-version)"
+if [[ "${version%%.*}" -lt 27 ]]; then
+    echo "This version of Agency requires Xcode 27 and Apple SDKs 27 or later." >&2
+    exit 2
+fi
+out="$(cd "$1" && pwd)"
+case "$2" in
+    mac) scheme="Agency Mac"; destination="generic/platform=macOS"; platform="" ;;
+    mobile) scheme="Agency Mobile"; destination="generic/platform=iOS"; platform="-iphoneos" ;;
+    simulator) scheme="Agency Mobile"; destination="generic/platform=iOS Simulator"; platform="-iphonesimulator" ;;
+    *) echo "Use Scripts/build-apple OUTPUT_DIRECTORY mac|mobile|simulator" >&2; exit 2 ;;
+esac
+mkdir -p "$out/tmp" "$out/cache" "$out/$2"
+export TMPDIR="$out/tmp/" CLANG_MODULE_CACHE_PATH="$out/cache/clang" SWIFT_MODULECACHE_PATH="$out/cache/swift"
+mobileFlags=()
+if [[ "$2" == mobile ]]; then
+    libdir="$out/office"
+    if [[ -n "${AGENCY_MOBILE_LIB_DIR:-}" ]]; then
+        libdir="$AGENCY_MOBILE_LIB_DIR"
+    else
+        ../../scripts/build-mobile-office ios "$libdir"
+    fi
+    test -s "$libdir/libagencyoffice.a"
+    mobileFlags+=("SWIFT_OBJC_BRIDGING_HEADER=Scripts/AgencyMobile.h" 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) AGENCY_EMBEDDED'
+        "LIBRARY_SEARCH_PATHS=\"$libdir\"" 'OTHER_LDFLAGS=$(inherited) -lagencyoffice -framework Security -framework CoreFoundation -framework SystemConfiguration -lresolv')
+fi
+xcodebuild -project Agency.xcodeproj -scheme "$scheme" -configuration Release \
+    -destination "$destination" -derivedDataPath "$out/derived-$2" -jobs 1 \
+    -disableAutomaticPackageResolution MACOSX_DEPLOYMENT_TARGET=27.0 IPHONEOS_DEPLOYMENT_TARGET=27.0 \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+    DEPLOYMENT_POSTPROCESSING=YES STRIP_INSTALLED_PRODUCT=YES STRIP_STYLE=debugging \
+    COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=incremental OTHER_SWIFT_FLAGS="-j1" \
+    "MODULE_CACHE_DIR=$out/cache/clang" "SHARED_PRECOMPS_DIR=$out/cache/pch" ${mobileFlags[@]+"${mobileFlags[@]}"} build
+app="$out/derived-$2/Build/Products/Release$platform/Agency.app"
+test -d "$app"
+if [ "$2" = mac ]; then test -x "$app/Contents/MacOS/Agency"; else test -x "$app/Agency"; fi
+exe="$app/Agency"
+if [ "$2" = mac ]; then exe="$app/Contents/MacOS/Agency"; fi
+# The dSYM belongs in the private build directory. Reject source/object
+# paths in the executable that will go into the review archive.
+if LC_ALL=C grep -aEq '/(Users|Volumes)/[^/]+/' "$exe"; then
+    echo "Local build path in the application executable." >&2
+    exit 1
+fi
+ditto "$app" "$out/$2/Agency.app"
+echo "Built $out/$2/Agency.app"

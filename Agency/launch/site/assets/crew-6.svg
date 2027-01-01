@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" class="pair-mark hue-5 side--1 single" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="agency-lens-6-a" x1="0" y1="0" x2=".65" y2="1">
+        <stop stop-color="#f1ffc2"/><stop offset=".24" stop-color="#cef04e"/>
+        <stop offset=".68" stop-color="#82a41d"/><stop offset=".91" stop-color="#405812"/>
+        <stop offset="1" stop-color="#cef04e"/>
+      </linearGradient>
+      <linearGradient id="agency-lens-6-b" x1=".8" y1="0" x2=".18" y2="1">
+        <stop stop-color="#fffefc"/><stop offset=".29" stop-color="#f1ffc2"/>
+        <stop offset=".66" stop-color="#cef04e"/><stop offset=".92" stop-color="#82a41d"/>
+        <stop offset="1" stop-color="#f1ffc2"/>
+      </linearGradient>
+      <linearGradient id="agency-lens-6-rim" x1=".05" y1="0" x2=".7" y2=".95">
+        <stop stop-color="#fff"/><stop offset=".33" stop-color="#ffffff" stop-opacity=".43"/>
+        <stop offset=".6" stop-color="#405812" stop-opacity=".56"/><stop offset="1" stop-color="#f1ffc2"/>
+      </linearGradient>
+      <radialGradient id="agency-lens-6-glow" cx=".52" cy=".26" fx=".49" fy=".17" r=".75">
+        <stop stop-color="#fff" stop-opacity=".76"/><stop offset=".29" stop-color="#fff" stop-opacity=".18"/>
+        <stop offset=".55" stop-color="#405812" stop-opacity=".1"/>
+        <stop offset=".86" stop-color="#405812" stop-opacity=".37"/>
+        <stop offset="1" stop-color="#fff" stop-opacity=".39"/>
+      </radialGradient>
+      <clipPath id="agency-lens-6-cut"><path d="M28 4C14 6 4 15 3 29Q1 48 19 58L32 45Q35 42 32 39L19 26Q16 23 19 19L30 7Q32 3 28 4Z"/><path d="M38 4Q54 5 60 23C65 39 56 56 39 60Q33 62 25 60L38 46Q42 42 38 37L25 24Q23 22 25 19Z"/></clipPath>
+    </defs>
+    <g class="first bead">
+      <path d="M28 4C14 6 4 15 3 29Q1 48 19 58L32 45Q35 42 32 39L19 26Q16 23 19 19L30 7Q32 3 28 4Z" transform="translate(0 1.65)" fill="#405812" stroke="#041116" stroke-opacity=".42" stroke-width="1.7"/>
+      <path d="M28 4C14 6 4 15 3 29Q1 48 19 58L32 45Q35 42 32 39L19 26Q16 23 19 19L30 7Q32 3 28 4Z" fill="url(#agency-lens-6-a)" stroke="url(#agency-lens-6-rim)" stroke-width="1.25" stroke-linejoin="round"/>
+      <path d="M28 4C14 6 4 15 3 29Q1 48 19 58L32 45Q35 42 32 39L19 26Q16 23 19 19L30 7Q32 3 28 4Z" fill="url(#agency-lens-6-glow)" stroke-linecap="round" stroke="#fff" stroke-width="1.4" stroke-opacity=".72" pathLength="100" stroke-dasharray="14 86" stroke-dashoffset="-5"/>
+    </g><g class="second bead">
+      <path d="M38 4Q54 5 60 23C65 39 56 56 39 60Q33 62 25 60L38 46Q42 42 38 37L25 24Q23 22 25 19Z" transform="translate(0 1.65)" fill="#405812" stroke="#041116" stroke-opacity=".42" stroke-width="1.7"/>
+      <path d="M38 4Q54 5 60 23C65 39 56 56 39 60Q33 62 25 60L38 46Q42 42 38 37L25 24Q23 22 25 19Z" fill="url(#agency-lens-6-b)" stroke="url(#agency-lens-6-rim)" stroke-width="1.25" stroke-linejoin="round"/>
+      <path d="M38 4Q54 5 60 23C65 39 56 56 39 60Q33 62 25 60L38 46Q42 42 38 37L25 24Q23 22 25 19Z" fill="url(#agency-lens-6-glow)" stroke-linecap="round" stroke="#fff" stroke-width="1.4" stroke-opacity=".72" pathLength="100" stroke-dasharray="14 86" stroke-dashoffset="-5"/>
+    </g>
+    <g clip-path="url(#agency-lens-6-cut)" class="fire-polish">
+      <path d="M1 27Q10 2 34 1T63 19Q44 11 28 25T1 27" fill="#fff" opacity=".2"/>
+      <path d="M6 29Q12 7 31 7C17 9 12 19 6 29M33 7Q54 6 58 24Q49 11 33 7Z" fill="#fff" opacity=".94"/>
+      <path d="M10 39Q23 67 55 41Q40 63 22 55Q13 51 10 39Z" fill="#f1ffc2" opacity=".5"/>
+      <path d="M46 51Q55 46 58 34" stroke="#fff" opacity=".64" stroke-width="1.45" stroke-linecap="round" fill="none"/>
+      <ellipse cx="16" cy="13" rx="3.4" ry="1.65" transform="rotate(-36 16 13)" fill="white"/>
+    </g>
+  </svg>

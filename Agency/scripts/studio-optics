@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Regenerate the dependency-free browser module from the pinned MIT source.
+# First argument is a trusted checkout of https://github.com/0kzh/glisse.
+set -euo pipefail
+src="$(cd "${1:?pass a Glisse source checkout}" && pwd)"
+base="$(cd "$(dirname "$0")/.." && pwd)"
+dest="$base/internal/studio/web"
+rev=d0626ab113fadefb6929ab5d9c21221aa0aa6540
+test "$(git -C "$src" rev-parse HEAD)" = "$rev"
+git -C "$src" diff --quiet HEAD -- src/internal/{lens,spring,svg}.ts LICENSE
+test "$(esbuild --version)" = 0.27.3
+cd "$src"
+printf '%s\n' 'export {createBackdropLens} from "./src/internal/lens";' \
+  'export {createSpring,springing} from "./src/internal/spring";' | \
+  esbuild --bundle --format=esm --target=es2022 --charset=utf8 --legal-comments=none \
+    --banner:js="// Glisse 1.0.4 (MIT) · Kelvin Zhang · see glisse-LICENSE.txt · scripts/studio-optics" \
+    --outfile="$dest/glisse.js"
+cp LICENSE "$dest/glisse-LICENSE.txt"

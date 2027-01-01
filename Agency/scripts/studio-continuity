@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Two independent Studio servers. No hosted access, credentials or model required.
+set -euo pipefail
+umask 077
+app="${AGENCY_BIN:-./agency}"
+root="$(mktemp -d "${TMPDIR:-/tmp}/agency-continuity.XXXXXX")"
+trap 'for pid in ${first:-} ${second:-}; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done; rm -rf "$root"' EXIT
+unset AGENCY_STUDIO_TOKEN AGENCY_PEER_TOKEN AGENCY_REQUEST_ID
+port() {
+ python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'
+}
+boot() {
+ local home="$1" endpoint="$2"
+ "$app" studio serve --home "$home" --listen "${endpoint#http://}" > "$home.log" 2>&1 &
+ pid=$!
+ for n in {1..100}; do
+    if curl -fsS -o /dev/null "$endpoint/health" 2>/dev/null; then return; fi
+    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    sleep .1
+ done
+ cat "$home.log" >&2
+ return 1
+}
+main="http://127.0.0.1:$(port)"
+boot "$root/main" "$main"
+first=$pid
+peer="http://127.0.0.1:$(port)"
+boot "$root/peer" "$peer"
+second=$pid
+src() { "$app" studio --home "$root/main" --url "$main" "$@"; }
+dst() { "$app" studio --home "$root/peer" --url "$peer" "$@"; }
+reconcile() { AGENCY_PEER_TOKEN="$(cat "$root/peer/owner.token")" src sync "$room" --peer "$peer" --expect-node "$remote" "$@"; }
+remote=$(dst identity | jq -er .node)
+room=$(src action '{"action":"room","name":"Field notes","kind":"project","preset":"checkout"}' | jq -er .id)
+src action "{\"action\":\"message\",\"room\":\"$room\",\"text\":\"Preserve the receipt\"}" >/dev/null
+reconcile
+# Both independent hosts make new observations on a disconnected branch.
+src action "{\"action\":\"message\",\"room\":\"$room\",\"text\":\"On the Mac\"}" >/dev/null
+dst action "{\"action\":\"message\",\"room\":\"$room\",\"text\":\"On the peer\"}" >/dev/null
+job=$(src run --team checkout --room "$room" 'Checkout · a single tap' | jq -er .id)
+# Confirm cancellation before a grant, then interrupt a fresh offer.
+if src action "$(jq -nc --arg j "$job" '{action:"transfer",job:$j,target:"wrong-peer"}')" >/dev/null 2>&1; then
+ echo "Untrusted peer incorrectly accepted" >&2
+ exit 1
+fi
+src action "$(jq -nc --arg j "$job" --arg t "$remote" '{action:"transfer",job:$j,target:$t}')" >/dev/null
+reconcile --direction push
+dst state | jq -e --arg home "$remote" '.jobs[0].home!=$home and .jobs[0].transferTo==$home' >/dev/null
+src action "$(jq -nc --arg j "$job" '{action:"transfer",job:$j,target:"cancel"}')" >/dev/null
+reconcile
+dst state | jq -e --arg home "$remote" '.jobs[0].home!=$home and (.jobs[0].transferTo // "")==""' >/dev/null
+echo "Verified untrusted destination rejection and pre-commit cancellation."
+# Freeze execution ownership at its current checkpoint.
+src action "{\"action\":\"transfer\",\"job\":\"$job\",\"target\":\"$remote\"}" >/dev/null
+reconcile
+dst state | jq -e --arg home "$remote" '.jobs[0].home==$home and .jobs[0].status=="paused"' >/dev/null
+kill "$first"; wait "$first"; first=""
+echo "Source process stopped. The peer resumes from the handed-off job."
+dst action "{\"action\":\"resume\",\"job\":\"$job\"}" >/dev/null
+for i in {1..120}; do
+ status=$(dst state | jq -er '.jobs[0].status')
+ if [ "$status" = done ]; then break; fi
+ if [ "$status" = failed ]; then dst state|jq '.jobs[0].result';exit 1;fi
+ sleep .5
+done
+test "$status" = done
+boot "$root/main" "$main";first=$pid
+reconcile
+before=$(src state |jq '.events|length')
+reconcile
+src state | jq -e --argjson n "$before" '
+ (.events|length)==$n and
+ ([.events[].id]|unique|length)==$n and
+ (([.events[].text]|index("On the peer")) != null) and
+ (([.events[].text]|index("On the Mac")) != null) and
+ .jobs[0].status=="done" and (.jobs[0].artifacts|length)>=5' >/dev/null
+for id in $(src state | jq -r '.jobs[0].artifacts[].id'); do
+ src artifact "$id" > "$root/outfile"; dst artifact "$id" > "$root/compare"
+ cmp "$root/outfile" "$root/compare"
+done
+printf 'Verified both histories, %d distinct events, a single completing owner and byte-identical artifacts.\n' "$before"
