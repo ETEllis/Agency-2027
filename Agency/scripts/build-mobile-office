@@ -35,7 +35,11 @@ case "$target" in
   android)
     export GOOS=android
     : "$ANDROID_NDK_HOME"
-    case "$(uname)" in Darwin) host=darwin-x86_64 ;; Linux) host=linux-x86_64 ;; *) exit 2;; esac
+    host=""
+    for candidate in darwin-arm64 darwin-x86_64 linux-x86_64 linux-aarch64; do
+        if [[ -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$candidate/bin" ]]; then host="$candidate"; break; fi
+    done
+    [[ -n "$host" ]] || { echo "Android NDK prebuilt toolchain is missing." >&2; exit 2; }
     arch="aarch64"; abi="arm64-v8a"
     if [[ "$3" == amd64 ]]; then export GOARCH=amd64;arch="x86_64";abi="x86_64";fi
     # Giving CC a short name on PATH also supports SDKs on volumes with spaces.

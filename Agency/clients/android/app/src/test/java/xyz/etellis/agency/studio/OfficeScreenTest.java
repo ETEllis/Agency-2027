@@ -2255,6 +2255,56 @@ public final class OfficeScreenTest {
         assertEquals(before,peer.requests.size());
     }
 
+    @Test public void campaignTeamLinkSurvivesFirstRunSetup()throws Exception{
+        controller.pause().stop().destroy();
+        android.content.Intent incoming=new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("agency://team/launch"));
+        controller=Robolectric.buildActivity(MainActivity.class,incoming);
+        activity=controller.get();
+        activity.feedback=new StudioFeedback(activity,output);
+        controller.setup();
+        drain();
+        OnboardingPeer peer=standalone();
+        activity.applyIncomingLink(false);
+        assertEquals("launch",activity.team);
+        assertTrue(activity.setup.offer());settleSetup();
+        tap(action("Set up later"));settleSetup();
+        assertEquals("launch",activity.team);
+        assertEquals("office",activity.route);
+        assertFalse(activity.setup.active());
+        assertTrue(activity.getPreferences(Context.MODE_PRIVATE).getString("agency.pending.team","").isEmpty());
+        assertNotNull(require(Button.class,b->b.getContentDescription()!=null&&
+                b.getContentDescription().toString().startsWith("Launch agency.")));
+        assertEquals(0,peer.installs);
+    }
+
+    @Test public void campaignTeamLinkIsKeptUntilTheOfficeCanApplyIt()throws Exception{
+        assertEquals("launch",MainActivity.teamId(android.net.Uri.parse("agency://team/launch")));
+        assertEquals("launch",MainActivity.teamId(android.net.Uri.parse("agency://team/launch?x=1")));
+        assertEquals("",MainActivity.teamId(android.net.Uri.parse("https://etellis.github.io/Agency-2027/desk/?team=launch")));
+        controller.pause().stop().destroy();
+        android.content.Intent incoming=new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("agency://team/launch"));
+        controller=Robolectric.buildActivity(MainActivity.class,incoming);
+        activity=controller.get();
+        activity.feedback=new StudioFeedback(activity,output);
+        controller.setup();
+        drain();
+        assertEquals("launch",activity.getPreferences(Context.MODE_PRIVATE).getString("agency.pending.team",""));
+        OnboardingPeer peer=standalone();
+        activity.applyIncomingLink(false);
+        assertTrue(activity.setup.offer());settleSetup();
+        assertEquals("launch",activity.team);
+        tap(action("Set up later"));settleSetup();
+        assertEquals("launch",activity.team);
+        activity.onNewIntent(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("agency://team/research")));
+        layout();
+        assertEquals("research",activity.team);
+        assertEquals("office",activity.route);
+        assertEquals(0,peer.installs);
+    }
+
     @Test public void hostedSetupRequiresConsentAndAppliesTheTestedModelAndVoice()throws Exception{
         SetupPeer peer=prepareSetup();
         assertTrue(activity.setup.offer());settleSetup();

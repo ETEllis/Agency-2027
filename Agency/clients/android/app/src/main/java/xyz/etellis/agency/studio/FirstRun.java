@@ -309,6 +309,7 @@ final class FirstRun {
         prefs().edit().putBoolean(preferenceKey(),completed).apply();
         String destination=completed&&!initial&&("setup".equals(returnTo)||"models".equals(returnTo)||"voice".equals(returnTo))?"office":returnTo;
         reset();
+        a.applyIncomingLink(false);
         if(completed&&"office".equals(destination))a.show(destination);
         else a.setupPage(destination,false);
     }

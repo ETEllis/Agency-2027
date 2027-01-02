@@ -242,18 +242,80 @@ if (
 }
 credit(1);
 
+const RELEASE = 'https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3';
+const TEAM_KEY = 'agency.pending-team';
+const localPreview =
+  ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && location.pathname.startsWith('/launch/');
+
+function androidDevice() {
+  return /Android/i.test(navigator.userAgent);
+}
+function validTeam(id) {
+  return typeof id === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(id);
+}
+function rememberTeam(id) {
+  if (!validTeam(id)) return;
+  try {
+    localStorage.setItem(TEAM_KEY, id);
+  } catch {
+    /* Private windows can still open the installer. */
+  }
+}
+function pendingTeam() {
+  const fromQuery = new URLSearchParams(location.search).get('team');
+  if (validTeam(fromQuery)) {
+    rememberTeam(fromQuery);
+    return fromQuery;
+  }
+  try {
+    const stored = localStorage.getItem(TEAM_KEY) || '';
+    return validTeam(stored) ? stored : '';
+  } catch {
+    return '';
+  }
+}
+function androidTeamLink(team) {
+  const fallback = new URL(location.href);
+  fallback.searchParams.set('team', team);
+  fallback.hash = 'get';
+  return (
+    'intent://team/' +
+    encodeURIComponent(team) +
+    '#Intent;scheme=agency;package=xyz.etellis.agency.studio;S.browser_fallback_url=' +
+    encodeURIComponent(fallback.href) +
+    ';end'
+  );
+}
+function wireAndroidTeam() {
+  if (!androidDevice()) return;
+  const team = pendingTeam() || 'launch';
+  document.querySelectorAll('[data-team]').forEach((el) => {
+    const chosen = validTeam(el.dataset.team) ? el.dataset.team : team;
+    el.href = androidTeamLink(chosen);
+    el.addEventListener('click', () => rememberTeam(chosen));
+  });
+}
+wireAndroidTeam();
+
 // An ordinary checkout serves the campaign without distributing a binary.
 // Only offer the packaged download if the archive and its digest are present.
 async function showDownload() {
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || !location.pathname.startsWith('/launch/')) return;
   const options = { cache: 'no-store', redirect: 'error', credentials: 'omit' };
-  const manifest = await fetch('downloads/SHA256SUMS', options);
-  if (!manifest.ok || !/^[a-f0-9]{64} [ *]Agency-Mac\.zip$/m.test(await manifest.text())) return;
-  const archive = await fetch('downloads/Agency-Mac.zip', { ...options, method: 'HEAD' });
-  if (!archive.ok || archive.headers.get('content-type')?.includes('text/html')) return;
-  document.querySelectorAll('[data-source]').forEach((el) => (el.hidden = true));
+  if (localPreview) {
+    const manifest = await fetch('downloads/SHA256SUMS', options);
+    if (!manifest.ok || !/^[a-f0-9]{64} [ *]Agency-Mac\.zip$/m.test(await manifest.text())) return;
+    const archive = await fetch('downloads/Agency-Mac.zip', { ...options, method: 'HEAD' });
+    if (!archive.ok || archive.headers.get('content-type')?.includes('text/html')) return;
+    document.querySelectorAll('[data-source]').forEach((el) => (el.hidden = true));
+    document.querySelectorAll('[data-package]').forEach((el) => (el.hidden = false));
+    // The Android installer remains available even on an office with a Mac build.
+    return;
+  }
+  const published = RELEASE + '/Agency-Mac.zip';
+  document.querySelectorAll('a[data-package]').forEach((el) => {
+    el.href = published;
+  });
   document.querySelectorAll('[data-package]').forEach((el) => (el.hidden = false));
-  // The Android installer remains available even on an office with a Mac build.
 }
 showDownload().catch(() => {
   /* Keep the source guide available offline. */

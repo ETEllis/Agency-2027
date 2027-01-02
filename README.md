@@ -72,9 +72,9 @@ The producer counted 62 words. The fact-checker got 53. Both missed.
 
 ## Run Agency
 
-[**Android**](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Android.apk) · [**Browser**](https://etellis.github.io/Agency-2027/desk/) · [**Use the launch team**](https://etellis.github.io/Agency-2027/desk/?team=launch)
+[**Android**](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Android.apk) · [**Mac**](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Mac.zip) · [**Browser**](https://etellis.github.io/Agency-2027/desk/) · [**Use the launch team**](https://etellis.github.io/Agency-2027/desk/?team=launch)
 
-On a 64-bit Android device with Android 10 or later, open the APK to install. On Mac, iPad, iPhone or a computer with a supported browser, open the browser office. Your first model runs locally after a download. You can also link an existing office or choose another provider. See [Setup](Agency/docs/STUDIO_SETUP.md) and the [Apple build guide](Agency/docs/STUDIO_APPLE.md).
+On a 64-bit Android device with Android 10 or later, open the APK to install. The Android package is a debug-signed release candidate. On a Mac, unzip Agency-Mac.zip and open Start Agency.command. That Mac archive is ad-hoc signed and not notarized. On iPad, iPhone or a computer with a supported browser, open the browser office. Public iPhone and iPad distribution is pending. Your first model runs locally after a download. You can also link an existing office or choose another provider. See [Setup](Agency/docs/STUDIO_SETUP.md) and the [Apple build guide](Agency/docs/STUDIO_APPLE.md).
 
 **Try it without an account.** Choose a local model. Ask the Director to write a two-line invitation. Select **Keep doing this** on the answer to turn it into a recurring job. Review the schedule before enabling it. For work that continues while your device sleeps, [connect an always-on office](Agency/docs/STUDIO_HOSTING.md).
 

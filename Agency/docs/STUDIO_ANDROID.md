@@ -2,9 +2,9 @@
 
 ## Get the app
 
-The [Agency Android installer](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Android.apk) is the intended download for version 2.0.0-rc.3. Public signing and release are pending. If the file is unavailable, check [Agency releases](https://github.com/ETEllis/Agency-2027/releases) for a signed build. The unsigned developer package cannot be installed directly.
+The [Agency Android installer](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Android.apk) is the download for version 2.0.0-rc.3. This candidate is debug-signed so it can be installed for review. It is not a Play Store or production-keystore release. Confirm the source and file on the [release page](https://github.com/ETEllis/Agency-2027/releases/tag/v2.0.0-rc.3) before opening the download on a supported 64-bit Android device running Android 10 or later. Review Android’s install prompt and open **Agency**. The full app includes its own office and model engine. Model files download separately.
 
-When the signed APK is available, use the release page to confirm the source and file before opening the download on a supported 64-bit Android device running Android 10 or later. Review Android’s install prompt and open **Agency**. The full app includes its own office and model engine. Model files download separately.
+Choosing **Use this team** on the campaign page opens Agency with the Launch team when the app is already installed. If Android asks you to install first, download the APK, open Agency, then return to the same page and choose **Use this team** again. The chosen team stays selected through first-run setup.
 
 ## Start on this device
 

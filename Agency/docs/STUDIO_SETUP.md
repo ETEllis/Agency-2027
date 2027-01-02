@@ -19,7 +19,7 @@ Read the answer before sharing it. Check that it says *Saturday at noon* and men
 
 - **Android** — [Install and open the Android app](STUDIO_ANDROID.md). The full build runs its own office. You can start without a computer.
 - **Mac, iPhone or iPad** — [Open the Apple app](STUDIO_APPLE.md). The mobile development build requires an approved device and signature.
-- **Browser** — The [in-tab office](https://etellis.github.io/Agency-2027/desk/) is a release candidate target. Public availability is pending. When available, it runs in the tab without a terminal. For an existing office, open the private link from its owner instead.
+- **Browser** — The [in-tab office](https://etellis.github.io/Agency-2027/desk/) runs in the tab without a terminal. For an existing office, open the private link from its owner instead.
 - **Computer you control** — [Run an office](STUDIO_OPERATIONS.md#local-installation-and-upgrade) and open its browser interface. This option can keep working after you close a browser tab if the computer and office process stay awake.
 
 ### What a browser keeps

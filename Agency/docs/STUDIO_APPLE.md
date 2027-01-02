@@ -2,7 +2,7 @@
 
 ## First launch
 
-Open **Agency** on your Mac or your approved iPhone or iPad. This release candidate targets macOS, iOS and iPadOS 27. On iPhone or iPad, use a [private development installation](#install-on-an-approved-development-device) on an approved device. Public mobile distribution is pending.
+Open **Agency** on your Mac or your approved iPhone or iPad. This release candidate targets macOS, iOS and iPadOS 27. The [Mac archive](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Mac.zip) is ad-hoc signed and not notarized. On iPhone or iPad, use a [private development installation](#install-on-an-approved-development-device) on an approved device. Public mobile distribution is pending.
 
 1. **Choose your office.** If you already have one, tap **Link an existing office** and use its [one-use invitation](STUDIO_SETUP.md#bring-a-second-device). To start here, let setup check the device. The packaged Mac app starts its own office. A full mobile build runs it inside the app with a Keychain-protected key.
 2. **Choose a local model.** If offered, tap **Start with Apple Intelligence**. Agency uses Apple’s on-device Foundation Models framework. If it is unavailable, choose another ready model with **Start for free**, or review the size next to **Download and start**. Expand **Other free models** for [the full list](STUDIO_SETUP.md#choose-a-download).

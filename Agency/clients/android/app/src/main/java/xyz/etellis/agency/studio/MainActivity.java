@@ -66,6 +66,7 @@ public final class MainActivity extends Activity {
     final ArrayDeque<String> history = new ArrayDeque<>();
     String route="office", team="director", model="local", allowedRoom="", brief="";
     private Uri link;
+    private static final String PENDING_TEAM="agency.pending.team";
     private boolean visible, checking, pairing, writing;
     boolean online, dark, deviceOffice;
     private static final String THEME="agency.ui.theme";
@@ -127,7 +128,7 @@ public final class MainActivity extends Activity {
             adjustWidth();
         });
         if(saved!=null) route=saved.getString("route","office");
-        else link=getIntent().getData();
+        rememberLink(getIntent()==null?null:getIntent().getData());
         if("review".equals(getIntent().getStringExtra("show")))route="review";
         opening();
         pairing=true;
@@ -666,13 +667,7 @@ public final class MainActivity extends Activity {
                     pairing=false;client=candidate;me=device;nearbyClient=nearby;online=true;apply(snapshot,true);
                     addressField=null;tokenField=null;pinField=null;keepField=null;manualPairing=false;
                     if(!owner() && !items(state,"rooms").isEmpty())allowedRoom=items(state,"rooms").get(0).optString("id");
-                    if(link!=null && "agency".equals(link.getScheme()) && link.getLastPathSegment()!=null){
-                        String id=link.getLastPathSegment();
-                        if("team".equals(link.getHost())&&find("presets",id)!=null){team=id;route="office";}
-                        else if("room".equals(link.getHost())&&find("rooms",id)!=null)route="room/"+id;
-                        else if("run".equals(link.getHost())&&find("jobs",id)!=null)route="run/"+id;
-                        link=null;
-                    }
+                    applyIncomingLink(false);
                     if(!setup.offer())render(false);
                     scheduleRefresh();
                 });
@@ -1185,6 +1180,43 @@ public final class MainActivity extends Activity {
     void alerts(boolean enable){
         getPreferences(MODE_PRIVATE).edit().putBoolean("notifications",enable).apply();
         if(enable&&Build.VERSION.SDK_INT>=33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY);
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        setIntent(intent);
+        rememberLink(intent==null?null:intent.getData());
+        if(client!=null){
+            applyIncomingLink(!setup.active());
+            if(!setup.active())render(false);
+        }
+    }
+    static String teamId(Uri incoming){
+        if(incoming==null||!"agency".equals(incoming.getScheme())||!"team".equals(incoming.getHost()))return "";
+        String id=incoming.getLastPathSegment();
+        return id!=null&&id.matches("[A-Za-z0-9._-]{1,64}")?id:"";
+    }
+    private void rememberLink(Uri incoming){
+        link=incoming;
+        String id=teamId(incoming);
+        if(!id.isEmpty())getPreferences(MODE_PRIVATE).edit().putString(PENDING_TEAM,id).apply();
+    }
+    void applyIncomingLink(boolean openOffice){
+        if(client==null)return;
+        String pending=teamId(link);
+        if(pending.isEmpty())pending=getPreferences(MODE_PRIVATE).getString(PENDING_TEAM,"");
+        if(!pending.isEmpty()&&find("presets",pending)!=null){
+            team=pending;route="office";
+            getPreferences(MODE_PRIVATE).edit().remove(PENDING_TEAM).apply();
+            link=null;
+            if(openOffice)show("office");
+            return;
+        }
+        if(link!=null&&"agency".equals(link.getScheme())&&link.getLastPathSegment()!=null){
+            String id=link.getLastPathSegment();
+            if("room".equals(link.getHost())&&find("rooms",id)!=null)route="room/"+id;
+            else if("run".equals(link.getHost())&&find("jobs",id)!=null)route="run/"+id;
+            link=null;
+        }
     }
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
         super.onRequestPermissionsResult(code,names,results);

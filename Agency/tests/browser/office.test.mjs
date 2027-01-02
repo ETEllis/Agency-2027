@@ -149,7 +149,7 @@ test(
 
     // Source-only checkouts have a real build path when no archive is staged.
     if (!(await context.request.get(origin + '/launch/downloads/SHA256SUMS')).ok()) {
-      assert.equal(await page.locator('a[data-source]').isVisible(), true);
+      assert.equal(await page.locator('[data-source]').isVisible(), true);
       assert.equal(await page.locator('a[data-package]').isVisible(), false);
     }
     await page.locator('#roles button').last().click();
@@ -1313,3 +1313,25 @@ async function firstVisit(browser, origin, initial) {
     await context.close();
   }
 }
+
+test(
+  'android campaign Use this team opens the installer handoff and keeps the choice',
+  { timeout: 60000 },
+  async (t) => {
+    const { browser, origin } = await fixture(t);
+    const context = await browser.newContext({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.144 Mobile Safari/537.36',
+      viewport: { width: 412, height: 915 },
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(12000);
+    await page.goto(origin + '/launch/?team=launch');
+    const href = await page.locator('a[data-team=launch]').getAttribute('href');
+    assert.match(href, /^intent:\/\/team\/launch#Intent;scheme=agency;package=xyz\.etellis\.agency\.studio;/);
+    assert.match(decodeURIComponent(href), /team=launch/);
+    assert.equal(await page.locator('a.use.glass').getAttribute('href'), '/?team=launch');
+    assert.equal(await page.evaluate(() => localStorage.getItem('agency.pending-team')), 'launch');
+    await context.close();
+  },
+);
