@@ -1,31 +1,43 @@
-# Contact desk
+# Contact Desk
 
-Give a room a private way to receive a request, or let a specialist prepare a reply for its owner. Email, SMS and phone identities are optional. New offices start in **sandbox**. Local tests exercise the real permissions, storage, review flow, limits and room alerts without contacting a provider.
+Contact Desk lets an office owner review email, text messages and phone calls in one private inbox. Start in **Sandbox**. You can practice receiving a message, drafting a reply and recording a send without setting up a provider, buying a number or contacting anyone.
 
-## Try the complete private path
+## Try a private reply
 
-1. In a room that already has a specialist, open the owner's Contact desk. Keep delivery in sandbox.
-2. Assign `desk@example.org` to that role. For SMS or calls use a fictitious test identity such as `+12025550101`. An identity is unique by channel and address. Shared identities can be granted to other current members of the same room.
-3. Simulate an inbound request from `guest@example.net` or `+12025550102`. Inspect the private message and the corresponding room alert. Incoming text is untrusted, even when a genuine provider sent the webhook.
-4. Authorize that exact recipient and actor. The default permission covers a single delivery attempt. A durable permission remains until revoked. Both still require separate review of every draft.
-5. Prepare a reply, inspect the exact sender, recipient and text, then approve it. Approval leaves the message queued. Use **Record sandbox send** to finish. The receipt must show `sandbox`. No network request occurs.
-6. Try delivering the same draft again or reusing its spent grant. The server must refuse another dispatch. A new permission is required when switching between sandbox and live.
+1. Choose **Set up Contact Desk** in browser Setup, **Contact desk** on Android, or **Contact Desk** in Apple Settings. To reopen the browser inbox later, go to **Settings → Contacts**. Choose a room with at least one specialist. If there is no eligible room, invite a specialist from **Rooms** first.
+2. Check that the mode says **Sandbox**. In browser Setup choose **Try a sample in the sandbox**, select a channel, room and specialist, then **Create practice message**. Open the inbox to read it. On Android use **Add a sender** and **Test incoming message**. On Apple use **Assign an email or number** and **Try an incoming message**.
+3. For manual practice, use `desk@example.org` as the assigned address and `guest@example.net` as the sender. For texts or calls, try `+12025550101` and `+12025550102`. Write “Can we move our meeting to Thursday?” as the incoming message.
+4. Authorize that specialist to reply to that exact sender. Start with **one message**. A permission that lasts until revoked still requires individual draft approval and a separate send.
+5. Compose a reply, save it and review the sender, recipient, channel and text. Choose **Approve draft**. The status should say **Approved · unsent**. If the wording needs a change, decline it before approval and create a new draft. Leave an already approved draft unsent if it is wrong.
+6. Review and record the sandbox send. Check the message status and activity. The one-use permission is now spent. An already attempted message cannot be dispatched again. Revoke unused permissions when you finish practicing. Sandbox permissions and drafts stay in sandbox mode.
+
+## What the room sees
+
+The room gets a status event and a reference to the private record. Sender, address, subject and message body stay in Contact Desk. The owner can read the original there. Treat the sender’s words as untrusted even after the service checks the channel.
+
+An owner can [schedule work](STUDIO_OPERATIONS.md#keep-doing-this) on a verified incoming contact where the option is available. The office runs the owner’s existing instructions for that team in that room. A practice message cannot trigger it. The event carries a private reference and withholds the message body. Anyone who needs to reply must still follow the approval and delivery steps above.
+
+### Ask for a local suggestion
+
+In the browser interface of a connected office, open an eligible verified live message and select **Draft from a passage**. Grant the assigned specialist permission to reply to that exact recipient. Highlight only the passage you want the model to read and enter your own instructions. Choose a ready, unmetered local model and confirm **Prepare suggestion**. Review the wording before saving a draft.
+
+The specialist needs read access to approved context and permission to use the chosen model. This preview leaves the delivery grant available. It creates no assignment, approval or send. If the option is unavailable, write the reply manually. Simulated messages are excluded.
 
 ## Choose providers deliberately
 
-The following are examples from the public US pricing pages checked on January 1, 2027. Confirm actual account eligibility, pricing, jurisdiction, messaging registration, allowed destinations, number capabilities and recipient consent directly with the provider before enabling live use.
+Use an account and sending identity you control. The setup screen can save an existing connection. Creating an account, verifying a domain, obtaining a number and approving any purchase happen with the provider. Check its current terms, recipient permissions, country, sender registration, rates and account limits before enabling real delivery.
 
-| Service | What is needed | Billing considerations |
+| Channel | What to prepare | Check before use |
 | --- | --- | --- |
-| [Resend](https://resend.com/docs/api-reference/emails/send-email) | A verified sending domain, appropriate API key permissions and an existing sender address. For inbound delivery, configure [receiving](https://resend.com/docs/dashboard/receiving/get-email-content) on a dedicated subdomain and the `email.received` webhook. | [Listed Free plan](https://resend.com/pricing) includes 3,000 emails per month with a 100-per-day limit. Verify inbound, overage, domain and retention allowances. Do not replace the MX records of an active mailbox without a migration plan. |
-| [Twilio SMS](https://www.twilio.com/docs/messaging/api/message-resource) | An SMS-capable number controlled by the account and a permitted destination. Check [trial restrictions](https://www.twilio.com/docs/usage/trials/try-out-sms) and sender registration. | [US SMS pricing](https://www.twilio.com/en-us/sms/pricing/us) lists $0.0093 per local-number SMS segment in each direction before carrier, registration and number charges. Long messages and Unicode can increase billed segments. |
-| [Twilio Voice](https://www.twilio.com/docs/voice/api/call-resource) | A voice-capable number or eligible verified outbound caller ID. Outbound messages use a fixed synthetic-voice disclosure, the approved text and hangup. Inbound calls can optionally collect a spoken message. | [US local pricing](https://www.twilio.com/en-us/voice/pricing/us) lists $0.014 per minute outbound, $0.0085 inbound and $1.15 per month for a local number. Speech recognition, destination, number type and other features can add cost. |
+| [Resend email](https://resend.com/docs/api-reference/emails/send-email) | Verified sending domain, sender address and appropriately scoped API key. For incoming mail, set up [receiving](https://resend.com/docs/dashboard/receiving/get-email-content) and the `email.received` webhook. | [Plan limits and overages](https://resend.com/pricing). Use a dedicated subdomain to avoid disrupting an existing mailbox. |
+| [Twilio text messages](https://www.twilio.com/docs/messaging/api/message-resource) | SMS-capable number, eligible recipient, account SID and authentication token. | [Trial restrictions](https://www.twilio.com/docs/usage/trials/try-out-sms), [SMS prices](https://www.twilio.com/en-us/sms/pricing/us), number rental, registration, carrier fees and billed segments. |
+| [Twilio phone calls](https://www.twilio.com/docs/voice/api/call-resource) | Voice-capable number or permitted outbound caller ID. Calls play a synthetic-voice disclosure, read the approved text and hang up. | [Voice rates](https://www.twilio.com/en-us/voice/pricing/us), destination, duration, number fees and optional speech recognition. |
 
-A provider's trial is separate from the built-in sandbox. [Twilio test credentials](https://www.twilio.com/docs/iam/test-credentials) have limited scope and may be unavailable to newly created accounts. The local sandbox and test suite do not need them.
+A provider’s trial or [Twilio test credentials](https://www.twilio.com/docs/iam/test-credentials) are separate from the built-in sandbox. The practice steps require neither.
 
 ## Connect an existing account
 
-The owner can save credentials through the contact settings page. Studio uses its host credential store and otherwise reads the corresponding process environment variable. Clearing a stored value leaves any environment value intact. Never paste credentials into a shared room, template, command argument, launch metadata or repository.
+As the owner, open delivery settings in Contact Desk. Select your verified identity, assign its room and specialist, enter the account details in their labeled fields and save. Saving credentials leaves delivery and recipient permissions under separate controls. Studio uses its host credential store and otherwise reads the corresponding process environment variable. Clearing a stored value leaves any environment value intact. Never paste credentials into a shared room, template, command argument, launch metadata or repository.
 
 | Settings name | Host environment variable | Use |
 | --- | --- | --- |
@@ -35,7 +47,7 @@ The owner can save credentials through the contact settings page. Studio uses it
 | `twilio` | `TWILIO_AUTH_TOKEN` | Authenticate calls, SMS and the default webhook signature |
 | `inbound` | `AGENCY_CONTACT_INBOUND_TOKEN` | Optional separate bearer secret for a trusted private intake bridge |
 
-Use a [verified HTTPS origin](STUDIO_HOSTING.md). Set the public origin to the exact host name with no path, credentials, explicit port or query string. Set an office rate between 1 and 60. Incoming and outgoing operations each have their own rolling one-minute allowance. This is a message limit, not a monetary cap. Leave the local-only policy in place until the owner approves a hosted integration. Enabling live mode never delivers pending drafts automatically.
+For incoming webhooks, use a [verified HTTPS origin](STUDIO_HOSTING.md) on a running office. Set the public origin to the exact host name with no path, credentials, explicit port or query string. Set an office rate between 1 and 60. Incoming and outgoing operations each have their own rolling one-minute allowance. Charges depend on provider rates even when this message limit is in place. Leave the local-only policy in place until the owner approves a hosted integration. Enabling live mode leaves pending drafts unsent. Create a fresh live permission and draft for the intended recipient. Revoke ongoing permissions under the assigned address when they are no longer needed.
 
 ### Incoming traffic
 
@@ -51,8 +63,11 @@ The call handler records an incoming call notification and rejects the call by d
 
 ## Delivery contract and recovery
 
-`GET /api/contact/state` and `POST /api/contact/action` are owner-only. Use JSON and a distinct `Idempotency-Key` per operation. Preserve the same key on an interrupted request until checking whether the action was recorded.
+An **Accepted by provider** receipt confirms provider acceptance only. For an uncertain result, check the provider’s records before taking another action. Choose **Record verified outcome** only after you establish whether the request was accepted or failed. This records the answer without resending.
 
+`GET /api/contact/state`, `POST /api/contact/action` and `POST /api/contact/suggest` are owner-only. Use JSON and a distinct `Idempotency-Key` for each action. Preserve the same key on an interrupted request until checking whether the action was recorded.
+
+- `suggest` accepts a verified inbound message ID, matching live grant, model, exact excerpt up to 4,096 bytes, owner instruction up to 2,048 bytes and `confirm: true`. It rechecks access before returning text. It does not accept sender instructions as authority.
 - `identity` binds name, address, channel, room and actor. `grant` permits one exact actor and recipient. `revoke` invalidates the permission. `simulate` feeds a sandbox inbound message without provider credentials.
 - `configure` updates live mode, callbacks, rate and optional voice capture. `key` stores a credential. Clearing a key requires an empty value and explicit `confirm: true`.
 - `draft` accepts a grant, message text, optional reply reference and a subject. Live email needs a nonblank subject. `decide` accepts or declines that draft. A draft is immutable. Correct it by denying it and creating a new one.
@@ -60,12 +75,15 @@ The call handler records an incoming call notification and rejects the call by d
 - Before contacting the provider, Studio saves its reservation and consumes any one-use permission. Provider acceptance yields `accepted`, which does not establish delivery or pickup. Resend receives a stable [idempotency key](https://resend.com/changelog/idempotency-keys). A timeout, lost receipt or interrupted host can yield `uncertain`. Studio never retries an uncertain message automatically.
 - Verify an uncertain result in the provider account. Use `resolve` with its local message ID, `confirm: true`, `approve: true` and the actual provider receipt ID in `text` to record acceptance. Use `approve: false` for a confirmed failure. Neither resolution sends a message. Reconcile before creating a replacement.
 
-The private `contact/contact.json` file contains message bodies, addresses, permissions, receipts and audit metadata. Keep it out of public artifacts. Only status metadata reaches the room timeline. A sender-controlled message has no authority to modify a goal or approve work.
+When a room is replicated, the original communications host retains authority. A job transfer cannot move credentials, grants or queued messages. If a competing edit or incomplete handoff blocks delivery, settle ownership before trying again.
+
+On a persistent host, the private `contact/contact.json` file contains message bodies, addresses, permissions, receipts and audit metadata. Keep it out of public artifacts. Only status metadata reaches the room timeline. A sender-controlled message has no authority to modify a goal or approve work.
 
 ## Reproduce the verification
 
 ```sh
 go test -count=1 -v ./internal/studiocomms
+go test -count=1 -v ./internal/studio -run 'Contact|Inbound|Suggest'
 go vet ./internal/studiocomms
 ```
 

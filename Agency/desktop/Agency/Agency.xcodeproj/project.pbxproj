@@ -73,6 +73,7 @@
 		9011EF66F112935959A9A343 /* Veil.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 93E01A35978973753187D516 /* Veil.jpg */; };
 		90D742CC17959582270A9815 /* Studio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0468507893906051277FB259 /* Studio.swift */; };
 		92C1008C9D7B12FA0F2F6A31 /* Reach.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 8A2320430713B603D066C35C /* Reach.jpg */; };
+		A9B8122FA0B63710F52FCD23 /* ContactDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92C30D25B6DB112371CEAF3 /* ContactDesk.swift */; };
 		937C3E727FC0806731CE5AC1 /* FieldNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 239C00915AF0F96D0A7E5FFB /* FieldNotes.swift */; };
 		94D88B204DBBB2F7A3531ADB /* TalkScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18ABB2FE8FDBA08F1864CCC /* TalkScreen.swift */; };
 		98DB4C2439842E129FCBA205 /* Seoul.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 01EF7EA059AEEDB79A51C785 /* Seoul.jpg */; };
@@ -107,6 +108,7 @@
 		EBCF10D803CC0514B9876D36 /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9A65BE3C0C748DFEDCED2D /* Wire.swift */; };
 		ED3CAD7ECE3ECEBA669B49FD /* TeamTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CDC2D0FCEC2938D57AE65C2 /* TeamTrace.swift */; };
 		F28C677A440BCBEA04325948 /* StudioAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8580FB61235FF4071922327 /* StudioAPI.swift */; };
+		51DB0236247A019357C3BD87 /* ContactDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92C30D25B6DB112371CEAF3 /* ContactDesk.swift */; };
 		F4350DD2EE84407AF17FB120 /* FieldNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 239C00915AF0F96D0A7E5FFB /* FieldNotes.swift */; };
 		F435987932D6ADC5BBC7D410 /* agency_switch.wav in Resources */ = {isa = PBXBuildFile; fileRef = 3EBEECC02AC1CF392F88720F /* agency_switch.wav */; };
 		F5174955467BEEBDF8F86AFE /* Coast.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3C2158E8CF51E2A4D5B365BE /* Coast.jpg */; };
@@ -128,6 +130,7 @@
 		13927151EC312C7AC0284D9B /* RunPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunPage.swift; sourceTree = "<group>"; };
 		1BAFDC86D237D02C4CB002DF /* AgencyConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgencyConnection.swift; sourceTree = "<group>"; };
 		1E51BC3EDB6C0B327632CF4D /* Hosting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hosting.swift; sourceTree = "<group>"; };
+		A92C30D25B6DB112371CEAF3 /* ContactDesk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactDesk.swift; sourceTree = "<group>"; };
 		239C00915AF0F96D0A7E5FFB /* FieldNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldNotes.swift; sourceTree = "<group>"; };
 		2CDC2D0FCEC2938D57AE65C2 /* TeamTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TeamTrace.swift; sourceTree = "<group>"; };
 		2D62719D5636C8891886CAB6 /* SetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
@@ -190,6 +193,7 @@
 		701C247582E71BBAEBB99CC5 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				A92C30D25B6DB112371CEAF3 /* ContactDesk.swift */,
 				239C00915AF0F96D0A7E5FFB /* FieldNotes.swift */,
 				472573541E4763F4DF20EAA1 /* FloatingDesk.swift */,
 				1E51BC3EDB6C0B327632CF4D /* Hosting.swift */,
@@ -448,6 +452,7 @@
 				B6F27E5DEE79A7A80E2D4E40 /* DeskShortcuts.swift in Sources */,
 				D321062A0F8BAE3DFF2F0329 /* DeviceOffice.swift in Sources */,
 				514A8B105E640DF69D359AE7 /* Feedback.swift in Sources */,
+				51DB0236247A019357C3BD87 /* ContactDesk.swift in Sources */,
 				F4350DD2EE84407AF17FB120 /* FieldNotes.swift in Sources */,
 				77E3AE4E3E6F236A8F0A9CD5 /* FloatingDesk.swift in Sources */,
 				D0B663182840670D3A872FCC /* Hosting.swift in Sources */,
@@ -485,6 +490,7 @@
 				2CDEEB0ECF35DA5E53598B89 /* DeskShortcuts.swift in Sources */,
 				0E06A08F1B7D9407B8379603 /* DeviceOffice.swift in Sources */,
 				D9170D813ABCE1E44AA2E150 /* Feedback.swift in Sources */,
+				A9B8122FA0B63710F52FCD23 /* ContactDesk.swift in Sources */,
 				937C3E727FC0806731CE5AC1 /* FieldNotes.swift in Sources */,
 				0213ED94F17C6DF18B58A817 /* FloatingDesk.swift in Sources */,
 				E8DC5EA3B18D034AE5B44D48 /* Hosting.swift in Sources */,
@@ -606,7 +612,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -696,7 +702,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_PREVIEWS = YES;

@@ -12,6 +12,11 @@ import (
 
 func (o *Office) Voice() (http.Handler, error) {
 	return studiovoice.New(filepath.Join(o.dir, "voice"), studiovoice.Callbacks{
+		HasLocalSpeech: o.omniReady,
+		LocalSpeech:    o.localSpeech,
+		LocalListen: func(ctx context.Context, audio []byte) (string, error) {
+			return o.readMedia(ctx, "lfm-omni", "audio", "", audio)
+		},
 		LocalOnly:       o.localOnly,
 		DeviceLocalOnly: func(ctx context.Context) bool { return !requestDevice(ctx).Owner },
 		Authorized:      func(ctx context.Context) bool { _, ok := o.access(requestDevice(ctx).ID); return ok },

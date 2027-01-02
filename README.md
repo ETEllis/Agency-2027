@@ -1,4 +1,11 @@
 <p align="center">
+  <a href="https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Android.apk"><b>Download for Android ↓</b></a> &nbsp; · &nbsp;
+  <a href="https://etellis.github.io/Agency-2027/desk/"><b>Open in browser ↗</b></a> &nbsp; · &nbsp;
+  <a href="https://etellis.github.io/Agency-2027/#watch">Watch the film</a> &nbsp; · &nbsp;
+  <a href="https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/SHA256SUMS">Checksums</a>
+</p>
+
+<p align="center">
   <a href="https://etellis.github.io/Agency-2027/"><b>Agency</b></a> &nbsp; · &nbsp;
   <a href="https://etellis.github.io/Agency-2027/#field-notes">Try Field Notes</a> &nbsp; · &nbsp;
   <a href="https://etellis.github.io/Agency-2027/demo/">Product demo</a> &nbsp; · &nbsp;
@@ -10,7 +17,7 @@
 
 <h2 align="center">Your intent, multiplied.</h2>
 
-<p align="center">An open-source AI office for people who work on the move.<br>Speak a brief, put a team on it and pick up the work on another device.</p>
+<p align="center">Give a job to your AI team. Keep the result, make it a routine, or pick it up on another device.</p>
 
 <p align="center">
   <a href="#on-the-ferry-home">Field Notes</a> &nbsp; / &nbsp;
@@ -25,7 +32,7 @@ You went for the beaches. The best scene was breakfast with the baker. The camer
 
 [![Move a notebook across the ferry deck, change the format and switch to the Seoul skyline. Open the interactive example.](Agency/docs/media/notes.gif)](https://etellis.github.io/Agency-2027/#field-notes)
 
-**[Try it in your browser ↗](https://etellis.github.io/Agency-2027/#field-notes)** &nbsp; Drag the card across the scene. Edit the notes, choose an episode outline, travel guide or sponsor update, then copy the brief. The example runs in your tab. Nothing goes to a model.
+**[Try it in your browser ↗](https://etellis.github.io/Agency-2027/#field-notes)** &nbsp; Drag the card across the scene. Edit the notes, choose an episode outline, travel guide or sponsor update, then open the brief in your office. Nothing goes to a model until you approve it.
 
 **[On iPad](Agency/docs/STUDIO_APPLE.md#take-the-desk-with-you)**, drag the desk by its surface or the blank page. Tap the picture between the phone and **Go** for seven views, or open the notebook to plan the shots you still need.
 
@@ -61,13 +68,22 @@ The producer counted 62 words. The fact-checker got 53. Both missed.
 
 [![The two word counts are crossed out and the original count of 52 appears. Read the script.](Agency/docs/media/evidence.gif)](Agency/launch/site/copy.md)
 
-[**Watch the film**](https://etellis.github.io/Agency-2027/#watch) &nbsp; · &nbsp; [Meet the six roles](https://etellis.github.io/Agency-2027/#credits) &nbsp; · &nbsp; [Scrub all 29 events](https://etellis.github.io/Agency-2027/#record) &nbsp; · &nbsp; [Use this team](https://etellis.github.io/Agency-2027/#get)
+[**Watch the film**](https://etellis.github.io/Agency-2027/#watch) &nbsp; · &nbsp; [Meet the six roles](https://etellis.github.io/Agency-2027/#credits) &nbsp; · &nbsp; [Scrub all 29 events](https://etellis.github.io/Agency-2027/#record) &nbsp; · &nbsp; [Use this team](https://etellis.github.io/Agency-2027/desk/?team=launch)
 
 ## Run Agency
 
-[**Download source ↓**](https://github.com/ETEllis/Agency-2027/archive/refs/heads/main.zip) &nbsp; · &nbsp; [Web and terminal](Agency/docs/STUDIO_OPERATIONS.md) &nbsp; · &nbsp; [Mac, iPhone and iPad](Agency/docs/STUDIO_APPLE.md#reproduce-a-build) &nbsp; · &nbsp; [Android](Agency/docs/STUDIO_ANDROID.md#build-and-verify)
+[**Android**](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Android.apk) · [**Mac**](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Mac.zip) · [**Browser**](https://etellis.github.io/Agency-2027/desk/) · [**Use the launch team**](https://etellis.github.io/Agency-2027/desk/?team=launch)
 
-This release candidate is available as source. To open the web app with the six launch roles, install Git and [Go 1.24 or later](https://go.dev/dl/), then run
+On a 64-bit Android device with Android 10 or later, open the APK to install. The Android package is a debug-signed release candidate. On a Mac, unzip Agency-Mac.zip and open Start Agency.command. That Mac archive is ad-hoc signed and not notarized. On iPad, iPhone or a computer with a supported browser, open the browser office. Public iPhone and iPad distribution is pending. Your first model runs locally after a download. You can also link an existing office or choose another provider. See [Setup](Agency/docs/STUDIO_SETUP.md) and the [Apple build guide](Agency/docs/STUDIO_APPLE.md).
+
+**Try it without an account.** Choose a local model. Ask the Director to write a two-line invitation. Select **Keep doing this** on the answer to turn it into a recurring job. Review the schedule before enabling it. For work that continues while your device sleeps, [connect an always-on office](Agency/docs/STUDIO_HOSTING.md).
+
+[Linux · Arm](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Linux-arm64) · [Linux · Intel and AMD](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Linux-amd64) · [Source code](https://github.com/ETEllis/Agency-2027/archive/refs/heads/main.zip)
+
+<details>
+<summary><strong>Run from source</strong></summary>
+
+Install Git and Go 1.24 or later. For the desktop downloads engine, see [the build guide](Agency/docs/STUDIO_SETUP.md).
 
 ```sh
 git clone https://github.com/ETEllis/Agency-2027.git
@@ -75,7 +91,9 @@ cd Agency-2027/Agency
 go run . studio serve --open --team launch --site "$PWD/launch/site"
 ```
 
-Keep the terminal open. [Choose a model and voice](Agency/docs/STUDIO_SETUP.md) for a real brief. To try the rehearsal, choose **Set up later**, **Try the checkout rehearsal** and **Go**.
+Keep this terminal open for your local office.
+
+</details>
 
 <details>
 <summary><strong>For builders · clients, hosting, permissions and project history</strong></summary>

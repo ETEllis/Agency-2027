@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -51,13 +52,18 @@ final class OfficeClient {
     }
 
     final String origin;
+    final boolean publicOnly;
     private final String token, pin;
     private final SSLSocketFactory tls;
     private String etag;
     private final LinkedHashMap<String,String> uncertain = new LinkedHashMap<>();
 
     OfficeClient(String raw, String secret, String fingerprint) throws Exception {
+        this(raw,secret,fingerprint,false);
+    }
+    OfficeClient(String raw, String secret, String fingerprint, boolean publicOnly) throws Exception {
         URI address = new URI(raw.trim());
+        this.publicOnly=publicOnly;
         String host = address.getHost();
         if (host == null || host.isEmpty() || address.getUserInfo() != null || address.getQuery() != null
                 || address.getFragment() != null || (!address.getPath().isEmpty() && !address.getPath().equals("/"))
@@ -75,9 +81,31 @@ final class OfficeClient {
         if (!pin.isEmpty() && (!secure || !pin.matches("[0-9a-f]{64}"))) {
             throw new IOException("For private HTTPS, verify the host’s SHA-256 certificate fingerprint.");
         }
+        if(publicOnly&&(!secure||!pin.isEmpty()||!host.equals(address.getRawAuthority())))
+            throw new IOException("Hosted links require a trusted HTTPS domain.");
         tls = pin.isEmpty() ? null : pinned(pin);
     }
 
+    // A public one-use link grants no permission to connect to a private host.
+    // Recheck on every request and after a remembered office is restored.
+    static boolean publicAddress(InetAddress address){
+        if(address.isLoopbackAddress()||address.isAnyLocalAddress()||address.isSiteLocalAddress()||
+                address.isLinkLocalAddress()||address.isMulticastAddress())return false;
+        byte[] bytes=address.getAddress();
+        if(bytes.length==16)return (bytes[0]&0xfe)!=0xfc;
+        if(bytes.length!=4)return false;
+        int first=bytes[0]&255,second=bytes[1]&255;
+        return first>0&&first<224&&!(first==100&&second>=64&&second<=127);
+    }
+    private void verifyPublicOffice()throws IOException{
+        String host=URI.create(origin).getHost().toLowerCase(Locale.ROOT);
+        if(!host.contains(".")||host.endsWith(".local")||host.endsWith(".lan")||host.endsWith(".home.arpa")||host.endsWith(".localhost"))
+            throw new IOException("Use a pinned invitation for a private office.");
+        InetAddress[] addresses=InetAddress.getAllByName(host);
+        if(addresses.length==0)throw new IOException("Office address unavailable.");
+        for(InetAddress address:addresses)if(!publicAddress(address))
+            throw new IOException("Use a pinned invitation for a private office.");
+    }
     static String digest(byte[] bytes) throws Exception {
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
         StringBuilder out = new StringBuilder();
@@ -137,7 +165,7 @@ final class OfficeClient {
     void remember(Context ctx) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE,key(true));
-        String value = json("origin",origin,"pin",pin,"token",token).toString();
+        String value = json("origin",origin,"pin",pin,"token",token,"publicOnly",publicOnly).toString();
         String iv = Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP);
         String encrypted = Base64.encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
         if (!prefs(ctx).edit().putString("iv",iv).putString("office",encrypted).commit()) {
@@ -151,7 +179,7 @@ final class OfficeClient {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Base64.decode(iv,Base64.DEFAULT)));
         JSONObject value = new JSONObject(new String(cipher.doFinal(Base64.decode(record,Base64.DEFAULT)),StandardCharsets.UTF_8));
-        return new OfficeClient(value.getString("origin"),value.getString("token"),value.getString("pin"));
+        return new OfficeClient(value.getString("origin"),value.getString("token"),value.getString("pin"),value.optBoolean("publicOnly"));
     }
     static void forget(Context ctx) { prefs(ctx).edit().clear().apply(); }
 
@@ -191,10 +219,15 @@ final class OfficeClient {
         AccessCheck check=access;
         if(check!=null)check.verify();
         if (path.startsWith("/") || path.contains("..")) throw new IOException("Invalid endpoint.");
-        HttpURLConnection c = (HttpURLConnection)new URL(origin+"/api/"+path).openConnection();
+        if (path.equals("setup/understand") && !origin.startsWith("http://127.0.0.1:"))
+            throw new IOException("Field notes require this device’s office.");
+        if(publicOnly)verifyPublicOffice();
+        URL target=new URL(origin+"/api/"+path);
+        boolean direct=publicOnly||origin.startsWith("http://127.0.0.1:");
+        HttpURLConnection c = (HttpURLConnection)(direct?target.openConnection(java.net.Proxy.NO_PROXY):target.openConnection());
         if (tls != null) ((HttpsURLConnection)c).setSSLSocketFactory(tls);
         c.setConnectTimeout(10000);
-        c.setReadTimeout(path.equals("voice/turn") ? 190000 : 35000);
+        c.setReadTimeout(path.equals("voice/turn") || path.equals("setup/understand") || path.equals("voice/speak") ? 190000 : 35000);
         c.setUseCaches(false);
         c.setInstanceFollowRedirects(false);
         c.setRequestProperty("Authorization","Bearer "+token);
@@ -284,6 +317,25 @@ final class OfficeClient {
             if(c!=null) c.disconnect();
         }
     }
+    String localTranscript(byte[] pcm,Stream stream)throws Exception{
+        if(!origin.startsWith("http://127.0.0.1:")||publicOnly||pcm.length<320||pcm.length>960000||pcm.length%2!=0)
+            throw new IOException("The local microphone route is unavailable.");
+        if(stream.stopped.get())return "";
+        HttpURLConnection connection=open("voice/transcribe?provider=local",null,null);
+        stream.socket.set(connection);
+        try{
+            if(stream.stopped.get())return "";
+            connection.setReadTimeout(190000);
+            connection.setDoOutput(true);
+            connection.setRequestMethod("POST");
+            connection.setRequestProperty("Content-Type","audio/pcm");
+            connection.setFixedLengthStreamingMode(pcm.length);
+            try(OutputStream bytes=connection.getOutputStream()){bytes.write(pcm);}
+            requireOK(connection);
+            return new JSONObject(new String(bytes(connection.getInputStream(),1<<20),StandardCharsets.UTF_8)).optString("text").trim();
+        }finally{stream.socket.set(null);connection.disconnect();}
+    }
+
     void voice(JSONObject body,Stream stream,VoiceHandler handler) throws Exception {
         if(stream.stopped.get()) return;
         HttpURLConnection c = open("voice/turn",body,null);

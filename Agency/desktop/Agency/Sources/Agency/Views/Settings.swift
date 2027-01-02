@@ -37,14 +37,23 @@ struct SettingsPage: View {
                 } label: {
                     Label(studio.owner ? "Set up models and voice" : "Set up this device",systemImage:"slider.horizontal.3")
                 }
+                if studio.owner {
+                    NavigationLink {
+                        ContactDesk(studio:studio).id(studio.zone)
+                    } label: {
+                        Label("Contact Desk · Email, texts and calls",systemImage:"tray.full")
+                    }
+                }
             }
             Section {
                 LabeledContent("Office",value:studio.state.host)
                 LabeledContent("Device",value:studio.device.name)
                 LabeledContent("Access",value:studio.owner ? "Owner" : "Selected rooms")
-                LabeledContent("Endpoint") { Text(studio.address).textSelection(.enabled) }
-                if let key = studio.api?.identity.fingerprint, !key.isEmpty {
-                    LabeledContent("Certificate") { Text(key).font(.caption.monospaced()).textSelection(.enabled) }
+                DisclosureGroup("Connection details") {
+                    LabeledContent("Endpoint") { Text(studio.address).textSelection(.enabled) }
+                    if let key = studio.api?.identity.fingerprint, !key.isEmpty {
+                        LabeledContent("Certificate") { Text(key).font(.caption.monospaced()).textSelection(.enabled) }
+                    }
                 }
                 if let updated = studio.lastUpdate {
                     LabeledContent("Checked") { Text(updated,style:.time) }
@@ -68,7 +77,7 @@ struct SettingsPage: View {
                 NavigationLink(value:Destination.schedule) { Label("Schedules and triggers",systemImage:"alarm") }
                 NavigationLink(value:Destination.models) { Label("Models and routing",systemImage:"cpu") }
                 NavigationLink(value:Destination.voices) { Label("Voices and playback",systemImage:"waveform") }
-                NavigationLink(value:Destination.hosting) { Label("Host options",systemImage:"server.rack") }
+                NavigationLink(value:Destination.hosting) { Label("Keep working while I’m away",systemImage:"moon.stars") }
                 NavigationLink(value:Destination.devices) { Label("Devices and access",systemImage:"ipad.and.iphone") }
             }
             Section {
@@ -338,7 +347,11 @@ struct ModelPage: View {
                     if model.id == studio.preferredModel && model.ready {
                         Label("Default for new briefs",systemImage:"checkmark.circle")
                     }
-                    LabeledContent("Provider",value:model.provider)
+                    if model.provider == "apple" || model.provider == "starter" {
+                        Label(model.ready ? "Ready to use locally" : "Unavailable on this device",systemImage:"lock.fill")
+                    } else {
+                        LabeledContent("Provider",value:model.provider)
+                    }
                     LabeledContent("Model",value:model.model)
                     if !model.baseURL.isEmpty { LabeledContent("Endpoint",value:model.baseURL) }
                     LabeledContent("Routing",value:model.local ? "Host" : "Hosted")
@@ -353,8 +366,10 @@ struct ModelPage: View {
                     if studio.owner {
                         HStack {
                             Button("Test") { begin(model,testing:true) }
-                            Button("Discover") { begin(model,testing:false) }
-                            Button("Edit") { editing = model }
+                            if model.provider != "apple" && model.provider != "starter" {
+                                Button("Discover") { begin(model,testing:false) }
+                                Button("Edit") { editing = model }
+                            }
                         }.buttonStyle(.bordered).disabled(!studio.canSubmit || (!model.local && studio.state.localOnly))
                         if model.ready, model.id != studio.state.defaultModel, model.local || !studio.state.localOnly {
                             Button("Use for new briefs") {
@@ -406,6 +421,59 @@ struct ModelEditor: View {
     @State private var model = ModelProfile()
     @State private var key = ""
     @State private var confirm = false
+    @State private var lookup = SetupLookup<[SetupCatalog.Model]>()
+    private var service: SetupProvider? { .init(rawValue:model.provider) }
+    private var needsAccess: Bool {
+        studio.state.localOnly && service?.isHosted(model.baseURL,model:model.model) != false
+    }
+    private var keyProblem: String? {
+        guard let service, let secret = key.nonempty else { return nil }
+        return service.keyWarning(secret,address:model.baseURL.trimmed)
+    }
+    private func changeKey(_ input: String) {
+        guard key != input else { return }
+        lookup.clear()
+        key = input
+        model.effort = "auto"
+        guard let secret = key.nonempty, let service, keyProblem == nil,
+              !needsAccess, let api = studio.api, studio.owner, service != .codex, service.accepts(model.baseURL) else { return }
+        let address = model.baseURL, zone = studio.zone
+        lookup.load(failure:"Couldn’t load the models for this key. Check your connection or enter a model manually.") {
+            guard studio.zone == zone, !needsAccess, service.id == model.provider,
+                  address == model.baseURL, key.trimmed == secret else { throw CancellationError() }
+            let list = try await api.setupModels(service.id,address:address,secret:secret)
+            guard studio.zone == zone, !needsAccess, service.id == model.provider,
+                  address == model.baseURL, key.trimmed == secret else { throw CancellationError() }
+            return list
+        } apply: { list in
+            if !list.contains(where:{ $0.id == model.model }) { model.model = list.first?.id ?? "" }
+            if model.name.trimmed.isEmpty { model.name = list.first { $0.id == model.model }?.label ?? "" }
+        }
+    }
+    @ViewBuilder private var accountModels: some View {
+        if let problem = keyProblem ?? lookup.problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
+        if lookup.loading { ProgressView("Checking your models…") }
+        if let models = lookup.result, !models.isEmpty {
+            Picker("Model",selection:Binding(get:{ model.model },set:{ id in
+                model.model = id
+                model.effort = "auto"
+            })) {
+                if !models.contains(where:{ $0.id == model.model }) {
+                    Text(model.model.nonempty ?? "Choose a model").tag(model.model)
+                }
+                ForEach(models) { option in Text(option.label).tag(option.id) }
+            }
+            if let match = models.first(where:{ $0.id == model.model }) {
+                if match.levels.isEmpty { Text("This model manages reasoning automatically.").font(.footnote) }
+                else {
+                    Picker("Reasoning",selection:$model.effort) {
+                        Text(match.supportedDefault.map { "Automatic · " + match.levelLabel($0,provider:model.provider) } ?? "Automatic").tag("auto")
+                        ForEach(match.levels,id:\.self) { level in Text(match.levelLabel(level,provider:model.provider)).tag(level) }
+                    }.id(model.model)
+                }
+            }
+        }
+    }
     private let catalog = ["ollama","lmstudio","mlx","codex","openai","responses","anthropic","gemini","openrouter","compatible"]
     var body: some View {
         NavigationStack {
@@ -415,7 +483,13 @@ struct ModelEditor: View {
                     Picker("Provider",selection:$model.provider) {
                         ForEach(catalog,id:\.self) { Text($0 == "codex" ? "ChatGPT via Codex" : $0).tag($0) }
                     }.onChange(of:model.provider) { old,new in
-                        if !old.isEmpty && old != new { model.baseURL = ""; key = ""; model.effort = "auto" }
+                        if !old.isEmpty && old != new {
+                            lookup.clear()
+                            model.baseURL = ""
+                            key = ""
+                            model.model = ""
+                            model.effort = "auto"
+                        }
                     }
                     TextField("Model ID",text:Binding(get:{model.model},set:{ next in
                         model.model = next
@@ -425,16 +499,29 @@ struct ModelEditor: View {
                         Text("Choose Set up a connection to sign in with ChatGPT and see the models available to this office.").font(.footnote)
                     } else {
                         TextField("Base URL or provider default",text:Binding(get:{model.baseURL},set:{ next in
+                            lookup.clear()
                             model.baseURL = next
                             model.effort = "auto"
                             key = ""
                         })).rawInput()
-                        SecureField("New API key if required",text:$key).rawInput()
-                        Text("Check the endpoint before entering a key. The host saves it outside the public configuration.").font(.footnote)
+                        if needsAccess {
+                            Text("Allow online services to check this account. Requests can use your plan or credits.").font(.footnote)
+                            Button("Allow online services") {
+                                Task { await studio.submit(.init(action:"localOnly",enabled:false)) }
+                            }.disabled(!studio.canSubmit)
+                        } else {
+                            let destination = URLComponents(string:model.baseURL)?.host ?? service?.name ?? model.provider
+                            SecureField("New API key if required",text:Binding(get:{key},set:changeKey))
+                                .rawInput().privacySensitive().disabled(service?.accepts(model.baseURL) != true)
+                            Text("Pasting a key checks models at \(destination). Save to store it with this office.").font(.footnote)
+                            accountModels
+                        }
                     }
                 }
                 DisclosureGroup("Advanced") {
-                    EffortPicker(effort:$model.effort,connection:model,secret:key)
+                    if lookup.result?.contains(where:{ $0.id == model.model }) != true && keyProblem == nil {
+                        EffortPicker(effort:$model.effort,connection:model,secret:key)
+                    }
                     Toggle("Tools available",isOn:$model.tools)
                     Stepper("Parallel requests · \(model.concurrency)",value:$model.concurrency,in:1...32)
                     LabeledContent("Context") { TextField("Tokens",value:$model.context,format:.number) }
@@ -443,15 +530,19 @@ struct ModelEditor: View {
                 }
             }.formStyle(.grouped).navigationTitle("Model profile").inlineTitle()
                 .onAppear { model = original }
+                .onDisappear { lookup.clear(); key = "" }
+                .onChange(of:needsAccess) { if needsAccess { lookup.clear(); key = "" } }
                 .toolbar {
                     SheetTitle()
                     ToolbarItem(placement:.confirmationAction) {
-                        Button("Save") { confirm = true }.disabled(!studio.canSubmit || model.model.trimmed.isEmpty || model.name.trimmed.isEmpty)
+                        Button("Save") { confirm = true }
+                            .disabled(!studio.canSubmit || lookup.loading || keyProblem != nil || model.model.trimmed.isEmpty || model.name.trimmed.isEmpty)
                     }
                 }
                 .confirmationDialog("Save this model connection?",isPresented:$confirm) {
                     Button("Save profile") {
                         Task {
+                            guard keyProblem == nil, !lookup.loading else { return }
                             let reply = await studio.submit(.init(action:"profile",profile:model,key:key.nonempty))
                             key = ""
                             if reply != nil { dismiss() }
@@ -462,31 +553,119 @@ struct ModelEditor: View {
     }
 }
 
+extension Job {
+    func canContinue(owner: Bool, node: String, hasConflict: Bool) -> Bool {
+        owner && !hasConflict && status == "done" && !id.isEmpty && revision > 0
+            && guestOnly != true && transferTo?.nonempty == nil && transferID?.nonempty == nil
+            && !node.isEmpty && home == node && source?.hasPrefix("schedule/") != true
+    }
+}
+
+extension StudioAPI {
+    /// A synchronized copy can be read on either office. Only its current
+    /// authority can take responsibility for future assignments.
+    func canContinue(_ job: Job) async throws -> Bool {
+        struct Exchange: Decodable, Sendable { let node: String }
+        struct Conflict: Decodable, Sendable {}
+        async let host: Exchange = fetch("exchange")
+        async let pending: [String:Conflict] = fetch("conflicts")
+        return try await job.canContinue(owner:true,node:host.node,hasConflict:pending[job.id] != nil)
+    }
+}
+
+extension WakeSchedule {
+    var linked: Bool { sourceJob?.nonempty != nil }
+    var automatic: Bool { !paused && trigger != "manual" }
+    var requiresApproval: Bool { linked && automatic }
+    var resumesLinkedWork: Bool { linked && paused }
+
+    static func continuing(_ job: Job,in state: OfficeState) -> Self {
+        if let saved = state.schedules.first(where:{ $0.sourceJob == job.id }) { return saved }
+        var result = Self(name:job.label,preset:job.preset,room:job.room,brief:job.brief,
+                          zone:TimeZone.current.identifier,model:job.model,trigger:"manual",budget:job.budget)
+        result.sourceJob = job.id
+        result.sourceVersion = job.revision
+        return result
+    }
+    func matchesOriginal(in state: OfficeState) -> Bool {
+        guard let original = sourceJob?.nonempty else { return true }
+        guard let job = state.job(original) else { return false }
+        return sourceVersion == job.revision && job.status == "done" && job.guestOnly != true
+            && job.transferTo?.nonempty == nil && job.transferID?.nonempty == nil
+            && job.source?.hasPrefix("schedule/") != true && room == job.room
+            && preset == job.preset && model == job.model && budget == job.budget
+    }
+    func saveAction(approved: Bool) -> OfficeAction? {
+        guard !requiresApproval || approved else { return nil }
+        return .init(action:"schedule",approve:requiresApproval ? true : nil,schedule:self)
+    }
+    func toggleAction(approved: Bool) -> OfficeAction? {
+        guard !resumesLinkedWork || approved else { return nil }
+        return .init(action:"toggleSchedule",id:id,approve:resumesLinkedWork ? true : nil)
+    }
+
+    static func whenLabel(_ trigger: String) -> String {
+        switch trigger {
+        case "manual": "Only when I ask"
+        case "time", "": "On a schedule"
+        case "message": "When someone sends a message"
+        case "received": "When this room receives work"
+        case "inbound": "When an email, text or call arrives"
+        case "context": "When a message or new context arrives"
+        case "approval": "After an approval"
+        case "complete": "When another assignment finishes"
+        case "failed": "When another assignment fails"
+        case "evidence": "When new evidence arrives"
+        case "parent": "After another schedule"
+        default: trigger.capitalized
+        }
+    }
+    var timing: String {
+        if parent?.nonempty != nil { return Self.whenLabel("parent") }
+        if !trigger.isEmpty { return Self.whenLabel(trigger) }
+        switch interval {
+        case 0: return "Once"
+        case 3_600: return "Hourly"
+        case 86_400: return "Daily"
+        case 604_800: return "Weekly"
+        default: return "Every \(interval / 60) minutes"
+        }
+    }
+}
+
 struct SchedulePage: View {
     @Environment(Studio.self) private var studio
     @Environment(Desk.self) private var desk
     @State private var selected: WakeSchedule?
     @State private var waking: WakeSchedule?
+    @State private var resuming: WakeSchedule?
     var body: some View {
         Form {
             if studio.owner {
                 Button("Schedule work",systemImage:"plus") {
-                    selected = WakeSchedule(preset:"director",zone:TimeZone.current.identifier,model:"local")
+                    selected = WakeSchedule(preset:"director",zone:TimeZone.current.identifier,model:studio.preferredModel)
                 }
             }
             if studio.state.schedules.isEmpty { Text("No scheduled work yet.") }
             ForEach(studio.state.schedules) { wake in
                 Section(wake.name) {
                     Text(wake.brief)
-                    LabeledContent("Trigger",value:wake.parent == nil ? (wake.trigger.nonempty ?? "Time") : "After parent run")
-                    if !wake.at.isEmpty { LabeledContent("Next",value:wake.at) }
-                    if wake.interval > 0 { LabeledContent("Interval",value:"\(wake.interval/60) minutes") }
+                    if let source = wake.sourceJob, let job = studio.state.job(source) {
+                        NavigationLink("Original assignment",value:Destination.run(job.id))
+                    }
+                    LabeledContent("When",value:wake.timing)
+                    if let at = wake.at.instant, !wake.paused {
+                        LabeledContent("Next",value:at.formatted(date:.abbreviated,time:.shortened))
+                    }
                     if let last = wake.last { LabeledContent("Last wake",value:last) }
                     LabeledContent("Zone",value:wake.zone)
                     if studio.owner {
                         HStack {
                             Button(wake.paused ? "Resume" : "Pause") {
-                                Task { await studio.submit(.init(action:"toggleSchedule",id:wake.id)) }
+                                if wake.resumesLinkedWork { resuming = wake }
+                                else if let change = wake.toggleAction(approved:false) {
+                                    Task { await studio.submit(change) }
+                                }
                             }
                             Button("Wake") { waking = wake }.disabled(wake.paused)
                             Button("Edit") { selected = wake }
@@ -502,6 +681,16 @@ struct SchedulePage: View {
             }
         }.formStyle(.grouped).navigationTitle("Schedules").inlineTitle()
             .sheet(item:$selected) { item in ScheduleEditor(initial:item).editorSheet() }
+            .confirmationDialog("Resume this work?",isPresented:Binding(get:{resuming != nil},set:{if !$0 {resuming = nil}}),
+                                titleVisibility:.visible,presenting:resuming) { item in
+                Button("Resume work") {
+                    guard studio.state.schedules.first(where:{ $0.id == item.id }) == item,
+                          let action = item.toggleAction(approved:true) else { return }
+                    Task { await studio.submit(action) }
+                }
+            } message: { item in
+                Text("\(item.name) · \(item.timing). Online requests can use credits or incur charges.")
+            }
             .confirmationDialog("Wake this team now?",isPresented:Binding(get:{waking != nil},set:{ if !$0 { waking = nil } }),presenting:waking) { item in
                 Button("Start run") {
                     Task {
@@ -516,32 +705,53 @@ struct ScheduleEditor: View {
     @Environment(Studio.self) private var studio
     @Environment(\.dismiss) private var dismiss
     let initial: WakeSchedule
-    @State private var item = WakeSchedule()
-    @State private var start = Date.now.addingTimeInterval(3600)
-    @State private var interval = 0
-    @State private var trigger = "time"
-    @State private var quietStart = ""
-    @State private var quietEnd = ""
-    @State private var parent = ""
+    @State private var item: WakeSchedule
+    @State private var start: Date
+    @State private var interval: Int
+    @State private var customInterval: Bool
+    @State private var trigger: String
+    @State private var quietStart: String
+    @State private var quietEnd: String
+    @State private var parent: String
     @State private var confirm = false
-    private let triggers = ["time","message","received","inbound","context","approval","complete","failed","evidence","manual","parent"]
+    @State private var saving = false
+    private let triggers = ["manual","time","message","context","complete","received","inbound","approval","failed","evidence","parent"]
+
+    init(initial: WakeSchedule) {
+        self.initial = initial
+        _item = State(initialValue:initial)
+        _trigger = State(initialValue:initial.parent == nil ? initial.trigger.nonempty ?? "time" : "parent")
+        _parent = State(initialValue:initial.parent ?? "")
+        _start = State(initialValue:initial.at.instant ?? Date.now.addingTimeInterval(3600))
+        _interval = State(initialValue:initial.interval/60)
+        _customInterval = State(initialValue:![0,60,1440,10080].contains(initial.interval/60))
+        _quietStart = State(initialValue:initial.quietStart ?? "")
+        _quietEnd = State(initialValue:initial.quietEnd ?? "")
+    }
     var body: some View {
         NavigationStack {
             Form {
                 Section("Work") {
                     TextField("Schedule name",text:$item.name)
                     TextField("Assignment",text:$item.brief,axis:.vertical).lineLimit(3...7)
-                    TeamPicker(selected:$item.preset)
-                    ModelPicker(selected:$item.model)
-                    Picker("Room",selection:$item.room) {
-                        Text("New project each run").tag("")
-                        ForEach(studio.state.rooms) { Text($0.name).tag($0.id) }
-                    }.onChange(of:item.room) { old,new in if !old.isEmpty && old != new { parent = "" } }
-                    LabeledContent("Token budget") { TextField("0 for default",value:$item.budget,format:.number) }
+                    if item.linked { sourceInformation }
+                    else {
+                        TeamPicker(selected:$item.preset)
+                        ModelPicker(selected:$item.model)
+                        Picker("Room",selection:$item.room) {
+                            Text("Create a room").tag("")
+                            ForEach(studio.state.rooms) { Text($0.name).tag($0.id) }
+                        }.onChange(of:item.room) { old,new in if !old.isEmpty && old != new { parent = "" } }
+                        LabeledContent("Token budget") { TextField("0 for default",value:$item.budget,format:.number) }
+                    }
                 }
                 Section("When") {
-                    Picker("Trigger",selection:$trigger) {
-                        ForEach(triggers,id:\.self) { Text($0.capitalized).tag($0) }
+                    Picker("Run",selection:$trigger) {
+                        ForEach(triggers,id:\.self) { Text(WakeSchedule.whenLabel($0)).tag($0) }
+                    }
+                    if trigger == "inbound" {
+                        Text("This room’s incoming messages, including sandbox tests, can trigger work. Only arrival metadata enters the room.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                     if trigger == "parent" {
                         Picker("After schedule",selection:$parent) {
@@ -549,48 +759,92 @@ struct ScheduleEditor: View {
                             ForEach(studio.state.schedules.filter { $0.id != item.id && $0.room == item.room }) { Text($0.name).tag($0.id) }
                         }
                     }
-                    if trigger == "time" {
-                        DatePicker("Start",selection:$start).environment(\.timeZone,TimeZone(identifier:item.zone) ?? .current)
-                        LabeledContent("Repeat in minutes") { TextField("0 for once",value:$interval,format:.number) }
+                    if trigger == "time" { timeControls }
+                    DisclosureGroup("Advanced") {
+                        TextField("Time zone",text:$item.zone).rawInput()
+                        TextField("Quiet from (HH:mm)",text:$quietStart).rawInput()
+                        TextField("Quiet until (HH:mm)",text:$quietEnd).rawInput()
                     }
-                    TextField("IANA time zone",text:$item.zone).rawInput()
-                    TextField("Quiet from (HH:mm)",text:$quietStart).rawInput()
-                    TextField("Quiet until (HH:mm)",text:$quietEnd).rawInput()
                     Toggle("Paused",isOn:$item.paused)
                 }
-            }.formStyle(.grouped).navigationTitle("Schedule work").inlineTitle()
-                .onAppear {
-                    item = initial
-                    trigger = initial.parent == nil ? (initial.trigger.nonempty ?? "time") : "parent"
-                    parent = initial.parent ?? ""
-                    if let date = item.at.instant { start = date }
-                    interval = initial.interval/60
-                    quietStart = initial.quietStart ?? "";quietEnd = initial.quietEnd ?? ""
+                if item.linked && !item.matchesOriginal(in:studio.state) {
+                    Text("The original work changed. Open its latest version before scheduling.")
+                } else if draft.automatic {
+                    Text("Agency can repeat this work while your office is running. You can pause it in Settings → Schedules and triggers.")
+                } else if !item.paused {
+                    Text("Start another run from Settings → Schedules and triggers whenever you’re ready.")
                 }
-                .toolbar {
-                    SheetTitle()
-                    ToolbarItem(placement:.confirmationAction) {
-                        Button("Save") { confirm = true }.disabled(!valid)
-                    }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(item.linked ? "Keep doing this" : "Schedule work").inlineTitle()
+            .toolbar {
+                SheetTitle()
+                ToolbarItem(placement:.confirmationAction) {
+                    Button(draft.automatic ? "Review" : "Save") { confirm = true }.disabled(!valid)
                 }
-                .confirmationDialog("Save this schedule?",isPresented:$confirm) {
-                    Button("Save schedule") { Task { await save() } }
-                } message: { Text("Future wakes may invoke the selected profiles. Hosted calls can incur charges.") }
+            }
+            .confirmationDialog(draft.automatic ? "Allow this work to run automatically?" : "Save this schedule?",
+                                isPresented:$confirm,titleVisibility:.visible) {
+                Button(draft.automatic ? "Allow and save" : "Save schedule") { Task { await save() } }
+            } message: { Text(confirmation) }
         }
     }
+    private var sourceInformation: some View {
+        Group {
+            LabeledContent("Team",value:studio.state.preset(item.preset)?.name ?? item.preset)
+            LabeledContent("Room",value:studio.state.room(item.room)?.name ?? item.room)
+            LabeledContent("Model",value:studio.state.profile(item.model)?.name ?? item.model)
+            if item.budget > 0 { LabeledContent("Budget per run",value:"\(item.budget) tokens") }
+            Text("Future runs keep this assignment’s team, room, model and budget. You can edit the instructions above.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+    private var timeControls: some View {
+        Group {
+            DatePicker("Start",selection:$start).environment(\.timeZone,TimeZone(identifier:item.zone) ?? .current)
+            Picker("Repeat",selection:Binding(get:{ customInterval ? -1 : interval },set:{ next in
+                customInterval = next == -1
+                if customInterval { interval = max(1,interval) } else { interval = next }
+            })) {
+                Text("Once").tag(0)
+                Text("Every hour").tag(60)
+                Text("Every day").tag(1440)
+                Text("Every week").tag(10080)
+                Text("Custom").tag(-1)
+            }
+            if customInterval { LabeledContent("Every") { TextField("Minutes",value:$interval,format:.number); Text("minutes") } }
+        }
+    }
+    private var draft: WakeSchedule {
+        var proposed = item
+        proposed.trigger = trigger == "time" || trigger == "parent" ? "" : trigger
+        proposed.parent = trigger == "parent" ? parent : nil
+        proposed.at = trigger == "time" ? start.ISO8601Format() : ""
+        proposed.interval = trigger == "time" ? min(525600,max(0,interval))*60 : 0
+        proposed.quietStart = quietStart.nonempty
+        proposed.quietEnd = quietEnd.nonempty
+        return proposed
+    }
+    private var confirmation: String {
+        if item.paused { return "Work stays paused until you resume it." }
+        if !draft.automatic { return "Only a manual request can start this work." }
+        let model = studio.state.profile(item.model)
+        var text = draft.timing + " · " + (model?.name.nonempty ?? item.model) + ". "
+        if trigger == "time" { text += "Starts \(start.formatted(date:.abbreviated,time:.shortened)). " }
+        text += model?.local == true && studio.state.localOnly ? "Uses your local office." : "Each run may use plan credits or incur provider charges."
+        return text
+    }
     private var valid: Bool {
-        guard studio.canSubmit, !item.brief.trimmed.isEmpty, TimeZone(identifier:item.zone) != nil,
-              (0...525600).contains(interval),item.budget >= 0 else { return false }
+        guard studio.owner, studio.canSubmit, !saving, !item.brief.trimmed.isEmpty, TimeZone(identifier:item.zone) != nil,
+              item.budget >= 0, item.matchesOriginal(in:studio.state) else { return false }
+        if trigger == "time" { return (0...525600).contains(interval) && (!customInterval || interval > 0) }
         if trigger == "parent" { return !parent.isEmpty && !item.room.isEmpty }
-        return trigger == "time" || trigger == "manual" || !item.room.isEmpty
+        return trigger == "manual" || !item.room.isEmpty
     }
     private func save() async {
-        item.trigger = trigger == "time" || trigger == "parent" ? "" : trigger
-        item.parent = trigger == "parent" ? parent : nil
-        item.at = trigger == "time" ? start.ISO8601Format() : ""
-        item.interval = trigger == "time" ? interval*60 : 0
-        item.quietStart = quietStart.nonempty
-        item.quietEnd = quietEnd.nonempty
-        if await studio.submit(.init(action:"schedule",schedule:item)) != nil { dismiss() }
+        guard valid, let action = draft.saveAction(approved:true) else { return }
+        saving = true
+        defer { saving = false }
+        if await studio.submit(action) != nil { dismiss() }
     }
 }

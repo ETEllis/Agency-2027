@@ -145,6 +145,7 @@ type Decision struct {
 }
 
 type Profile struct {
+	BrowserLogin    bool    `json:"browserLogin,omitempty"`
 	MaxOutput       int     `json:"maxOutput,omitempty"`
 	ID              string  `json:"id"`
 	Name            string  `json:"name"`
@@ -172,6 +173,11 @@ type Device struct {
 }
 
 type Schedule struct {
+	SourceJob     string `json:"sourceJob,omitempty"`
+	SourceVersion int    `json:"sourceVersion,omitempty"`
+	SourceGrant   string `json:"sourceGrant,omitempty"`
+	LastJob       string `json:"lastJob,omitempty"`
+
 	Cursor     int64  `json:"cursor,omitempty"`
 	ID         string `json:"id"`
 	Name       string `json:"name"`

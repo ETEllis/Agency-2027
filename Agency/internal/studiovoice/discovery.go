@@ -70,7 +70,7 @@ func (s *Service) Inventory(ctx context.Context) []Inventory {
 			x.Models = voiceModels[x.ID]
 			x.Voices = []Voice{}
 			if x.ID == "local" {
-				x.Voices = hostVoices(ctx)
+				x.Voices = s.localVoices(ctx)
 				x.Configured = len(x.Voices) > 0
 				x.Ready = x.Configured
 				if x.Ready {
@@ -109,7 +109,8 @@ func (s *Service) Inventory(ctx context.Context) []Inventory {
 			cursor := ""
 			found := []Voice{}
 			seen := map[string]bool{}
-			for page := 0; page < 12; page++ {
+			cursors := map[string]bool{}
+			for page := 0; page < 256; page++ {
 				if ctx.Err() != nil || s.localOnly(ctx) || s.cb.Authorized != nil && !s.cb.Authorized(ctx) {
 					return
 				}
@@ -130,15 +131,24 @@ func (s *Service) Inventory(ctx context.Context) []Inventory {
 						seen[voice.ID] = true
 					}
 				}
-				if batch.Next == "" || batch.Next == cursor {
+				if batch.Next == "" {
 					break
 				}
+				if cursors[batch.Next] || len(batch.Next) > 2048 || page == 255 {
+					x.Detail = "This service returned a partial library. Refresh or search to see more."
+					x.Voices = found
+					return
+				}
+				cursors[batch.Next] = true
 				cursor = batch.Next
 			}
 			x.Voices = found
 			x.Source = "provider"
 			x.Ready = true
 			x.Detail = "Connected voice library."
+			if x.ID == "elevenlabs" {
+				x.Models, x.Detail = s.readVersions(ctx, s, x.ID, s.key(x.ID))
+			}
 		}()
 	}
 	group.Wait()

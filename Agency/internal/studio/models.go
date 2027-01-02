@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +46,7 @@ func normalizeProfile(p Profile) (Profile, error) {
 	}
 	p.BaseURL = strings.TrimRight(first(p.BaseURL, def), "/")
 	p.Local = false
+	p.BrowserLogin = false
 	if p.Provider != "codex" {
 		u, err := url.Parse(p.BaseURL)
 		if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -79,6 +81,9 @@ func isCloudModel(model string) bool {
 	return strings.Contains(m, ":cloud") || strings.Contains(m, "-cloud") || strings.Contains(m, "@cloud")
 }
 func defaultProfiles() []Profile {
+	if runtime.GOOS == "js" {
+		return []Profile{}
+	}
 	p, _ := normalizeProfile(Profile{ID: "local", Name: "Ollama · Local", Provider: "ollama", Model: first(os.Getenv("AGENCY_LOCAL_MODEL"), "qwen3.5:2b"), Context: 8192})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -91,7 +96,7 @@ func defaultProfiles() []Profile {
 	return []Profile{p}
 }
 
-var scale = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+var scale = []string{"off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // Stay at or below the selected effort, even if the nearest higher tier is closer.
 func effort(p Profile, options []string) string {
@@ -164,11 +169,19 @@ func profileKey(p Profile) string {
 	return "p-" + digest([]byte(p.ID + "\n" + p.Provider + "\n" + p.BaseURL))[:32]
 }
 func (o *Office) modelKey(p Profile) string {
-	if p.Provider == "codex" {
+	if p.Provider == "codex" || p.Provider == "apple" || p.Provider == "starter" {
 		return ""
 	}
-	if k := os.Getenv("AGENCY_PROFILE_" + strings.ToUpper(strings.ReplaceAll(p.ID, "-", "_")) + "_KEY"); k != "" && p.BaseURL == endpoints[p.Provider] {
-		return k
+	if key := o.secret(profileKey(p)); key != "" {
+		return key
+	}
+	// A profile ID is editable and can be reused across providers. Require
+	// the explicit provider and canonical origin before using a host override.
+	envPrefix := "AGENCY_PROFILE_" + strings.ToUpper(strings.ReplaceAll(p.ID, "-", "_"))
+	if os.Getenv(envPrefix+"_PROVIDER") == p.Provider && os.Getenv(envPrefix+"_BASE_URL") == p.BaseURL && p.BaseURL != "" {
+		if key := strings.TrimSpace(os.Getenv(envPrefix + "_KEY")); key != "" {
+			return key
+		}
 	}
 	if p.BaseURL == endpoints[p.Provider] {
 		if env, ok := map[string]string{"openai": "OPENAI_API_KEY", "responses": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}[p.Provider]; ok {
@@ -177,15 +190,23 @@ func (o *Office) modelKey(p Profile) string {
 			}
 		}
 	}
-	if key := o.secret(profileKey(p)); key != "" {
-		return key
-	}
 	return directoryKey(p)
 }
 
 type payload = map[string]any
 
+// A distinctive provider key must never go to the previously selected
+// service after a paste. Ambiguous key formats require a chosen provider.
+func providerKeyMatches(p Profile, key string) bool {
+	if strings.HasPrefix(strings.TrimSpace(key), "abl_") {
+		return p.Provider == "compatible" && p.BaseURL == "https://api.refuseless.com/v1"
+	}
+	return true
+}
 func request(ctx context.Context, p Profile, key, path string, body any) (*http.Response, error) {
+	if !providerKeyMatches(p, key) {
+		return nil, catalogProblem("Choose Refuseless for this key.")
+	}
 	var reader io.Reader
 	method := "GET"
 	if body != nil {
@@ -430,6 +451,9 @@ func (s *streamAdapter) parse(r io.Reader) error {
 		}
 		line = strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		if line == "[DONE]" {
+			if s.p.Provider == "responses" && !done {
+				return errors.New("The response ended before the provider confirmed completion.")
+			}
 			done = true
 			break
 		}
@@ -638,6 +662,22 @@ func (o *Office) complete(ctx context.Context, p Profile, system, text string, l
 	}
 	schema, _ := ctx.Value(constrainedOutput{}).(payload)
 	adapter := &streamAdapter{p: p, key: o.modelKey(p), emit: emit, limit: limit, schema: schema}
+	if p.Provider == "apple" || p.Provider == "starter" || p.Provider == "codex" && p.BrowserLogin {
+		start := time.Now()
+		if p.Provider == "codex" {
+			err = o.chatReply(ctx, adapter, system, text)
+		} else if p.Provider == "apple" {
+			err = o.appleReply(ctx, adapter, system, text)
+		} else {
+			err = o.starterReply(ctx, adapter, system, text)
+		}
+		adapter.stats.Latency = time.Since(start).Milliseconds()
+		adapter.stats.Tokens = adapter.stats.Input + adapter.stats.Output
+		if err == nil && strings.TrimSpace(adapter.stats.Text) == "" {
+			err = errors.New("The device model returned no answer.")
+		}
+		return adapter.stats, err
+	}
 	router := agency.NewModelRouter([]agency.ProviderAdapter{adapter}, &agency.CredentialBroker{}, agency.ExecutionPolicy{AllowedProviders: []string{p.Provider}, PreferLocal: p.Local})
 	req := agency.InferenceRequest{System: system, UserMessage: text, Intent: agency.ActionIntent{TaskType: "studio"}}
 	chosen, _, err := router.Route(ctx, req)
@@ -650,7 +690,19 @@ func (o *Office) complete(ctx context.Context, p Profile, system, text string, l
 func (o *Office) test(ctx context.Context, p Profile) (Reply, error) {
 	// Only this explicit, data-free request may negotiate a rejected effort.
 	r := Reply{ID: p.ID}
-	if p.Provider == "codex" {
+	if p.Provider == "codex" && p.BrowserLogin {
+		list, err := o.chatCatalog(ctx, p.Model)
+		if err != nil {
+			return r, err
+		}
+		if len(list) == 0 {
+			return r, errors.New("Choose a model available in this ChatGPT account.")
+		}
+		p.EffectiveEffort = effort(p, list[0].Efforts)
+		if list[0].Context > 0 {
+			p.Context = list[0].Context
+		}
+	} else if p.Provider == "codex" {
 		list, err := cliModels(ctx)
 		if err != nil {
 			return r, err
@@ -687,7 +739,7 @@ func (o *Office) test(ctx context.Context, p Profile) (Reply, error) {
 	p.Ready = err == nil
 	saveErr := o.change(func(t *txn) error {
 		old := t.profile(p.ID)
-		if old == nil || old.Model != p.Model || old.BaseURL != p.BaseURL || old.Provider != p.Provider || old.Effort != p.Effort || (t.LocalOnly && !p.Local) {
+		if old == nil || old.Model != p.Model || old.BaseURL != p.BaseURL || old.Provider != p.Provider || old.BrowserLogin != p.BrowserLogin || (p.BrowserLogin && p.Ready && !o.account().ready()) || old.Effort != p.Effort || (t.LocalOnly && !p.Local) {
 			return errors.New("profile changed")
 		}
 		old.Ready = p.Ready

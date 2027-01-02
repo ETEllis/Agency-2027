@@ -12,13 +12,11 @@ import android.media.AudioFormat;
 import android.media.MediaDataSource;
 import android.media.MediaPlayer;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
@@ -75,6 +73,8 @@ final class Director {
     private TextToSpeech tts;
     private boolean localOutput, listening, speaking;
     private SpeechRecognizer recognizer;
+    private LocalUtterance localRecording;
+    private boolean useLocalRecorder;
     private MediaPlayer player;
     private String room="",job="",fast="local",deep="",voice="local:default",previous="";
     private int revision=-1, current, generation, callID,spokenLength,jobRevision;
@@ -135,10 +135,19 @@ final class Director {
         previous="";current=0;revision=-1;fast="local";deep="";voice="local:default";
         LinearLayout card=a.vertical();
         a.label(card,a.name("rooms",room)+" · "+a.state.optString("host"));
-        a.text(card,"Tap the phone to listen. Tap the floating ribbon or go back to stop.",14,a.muted);
+        boolean omni=SetupChoices.omni(a);
+        useLocalRecorder=omni&&(!a.setup.api.hasRecognizer(a)||!a.setup.canDictate());
+        boolean hasEngine=a.setup.api.hasVoiceEngine(a);
+        a.text(card,useLocalRecorder?"Speak in English, then pause or tap the ribbon to finish. Back cancels. Up to 30 seconds on this device.":
+                "Tap the phone to listen. Tap the floating ribbon or go back to stop.",14,a.muted);
+        if(a.owner()&&!omni&&(!hasEngine||!a.setup.api.hasRecognizer(a)))
+            a.button(card,"Set up offline voice",false,a.setup::open);
         fold=new VoiceFold(a);
         fold.setSoundEffectsEnabled(false);
-        fold.setOnClickListener(v->stopFloating());
+        fold.setOnClickListener(v->{
+            if(localRecording!=null&&listening)localRecording.finish();
+            else stopFloating();
+        });
         input=a.edit(card,"Talk or type",initial,true);
         LinearLayout controls=a.row(card);
         controls.setGravity(Gravity.CENTER);
@@ -172,20 +181,15 @@ final class Director {
         history=a.vertical();card.addView(history,-1,-2);
         call=a.dialog("Director",card);
         call.setOnDismissListener(d->{if(callID==identity)close();});
-        if(tts==null)tts=new TextToSpeech(a,status->audioUI.post(()->{
+        if(hasEngine&&tts==null)try{tts=new TextToSpeech(a,status->audioUI.post(()->{
             if(identity!=callID||call==null||tts==null||status!=TextToSpeech.SUCCESS||tts.getVoices()==null)return;
             tts.setOnUtteranceProgressListener(new PlaybackEvents());
             Locale local=Locale.getDefault();
-            String preferred=a.setup.localVoice();
-            Voice fallback=null;
-            for(Voice v:tts.getVoices()){
-                if(v.isNetworkConnectionRequired()||v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))continue;
-                if(preferred.equals(v.getName())){fallback=v;break;}
-                if(fallback==null&&v.getLocale().getLanguage().equals(local.getLanguage()))fallback=v;
-            }
+            List<Voice> choices=SetupChoices.offlineVoices(tts.getVoices(),local);
+            Voice fallback=SetupChoices.preferredVoice(choices,a.setup.localVoice(),local);
             localOutput=fallback!=null&&tts.setVoice(fallback)==TextToSpeech.SUCCESS;
-        }));
-        a.read(c->c.request("voice/settings",null),config->{
+        }));}catch(RuntimeException unavailable){localOutput=false;}
+        a.read(c->a.setup.api.call(c,"voice/settings",null),config->{
             if(identity!=callID)return;
             String profile=config.optString("fast");
             fast=profile.isEmpty()?FirstRun.defaultProfile(a.models(),a.state.optString("defaultModel","local")):profile;
@@ -193,6 +197,9 @@ final class Director {
             JSONObject assignments=config.optJSONObject("assignments");
             voice=assignments==null?config.optString("voice"):assignments.optString("director.lead",config.optString("voice"));
             if(a.setup.hostPlayback()&&(voice.startsWith("local:")||!a.state.optBoolean("localOnly",true)))hostAudio.setChecked(true);
+            else if(omni&&!hasEngine){
+                voice="local:agency-female";hostAudio.setChecked(true);
+            }
             settingsReady=true;
             setLabels();
         });
@@ -332,7 +339,7 @@ final class Director {
     private void history(int id){
         if(active!=null){a.toast("Interrupt the current reply before refreshing.");return;}
         String selected=room;
-        a.read(c->c.request("voice/transcript?room="+Uri.encode(selected)+"&session=director",null),r->{
+        a.read(c->a.setup.api.call(c,"voice/transcript?room="+Uri.encode(selected)+"&session=director",null),r->{
             if(callID!=id || !selected.equals(room)||active!=null)return;
             revision=r.optInt("revision");
             submit.setEnabled(true);
@@ -360,8 +367,9 @@ final class Director {
     private void setLabels(){
         first.setText("Answer · "+a.name("profiles",fast));
         review.setText("Review · "+(deep.isEmpty()?"Off":a.name("profiles",deep)));
-        if(hosted())handsFree.setChecked(false);
-        handsFree.setEnabled(!hosted());
+        if(hosted()||useLocalRecorder)handsFree.setChecked(false);
+        handsFree.setEnabled(!hosted()&&!useLocalRecorder);
+        if(useLocalRecorder)handsFree.setText("Tap the phone for each Liquid recording");
         hostAudio.setEnabled(readAloud.isChecked());
     }
     private void ask(){
@@ -380,8 +388,12 @@ final class Director {
         return settingsReady&&revision>=0&&a.online&&a.client!=null&&a.find("rooms",room)!=null&&
                 readyProfile(fast)&&(deep.isEmpty()||readyProfile(deep))&&!hosted();
     }
+    static boolean offlinePlayback(boolean office,String voice,boolean androidReady){
+        return office?voice.startsWith("local:"):androidReady;
+    }
     private boolean automaticTurn(String before){
-        return before.isEmpty()&&localTurnReady()&&(handsFree.isChecked()||direct&&localOutput&&tts!=null);
+        return before.isEmpty()&&localTurnReady()&&(handsFree.isChecked()||
+                direct&&offlinePlayback(hostAudio.isChecked(),voice,localOutput&&tts!=null));
     }
     private void send(String text,boolean localOnly){
         if(call==null||a.client==null)return;
@@ -396,7 +408,7 @@ final class Director {
         JSONObject body=json("room",room,"session","director","job",job,"text",text,"revision",revision,"fast",fast,"deep",deep,"localOnly",localOnly);
         listen.execute(()->{
             try{
-                office.voice(body,socket,e->a.ui.post(()->{if(update==generation&&call!=null&&a.client==office)receive(e);}));
+                a.setup.api.turn(office,body,socket,e->a.ui.post(()->{if(update==generation&&call!=null&&a.client==office)receive(e);}));
             }catch(Exception error){
                 a.ui.post(()->{
                     if(update!=generation||call==null||a.client!=office)return;
@@ -406,7 +418,7 @@ final class Director {
                 });
             }
         });
-        if(localOnly&&handsFree.isChecked()&&localTurnReady())listen();
+        if(localOnly&&!useLocalRecorder&&handsFree.isChecked()&&localTurnReady())listen();
     }
     private void receive(JSONObject e){
         String kind=e.optString("kind"),lane=e.optString("lane"),text=e.optString("text");
@@ -437,9 +449,10 @@ final class Director {
                 if(hostAudio.isChecked()&&end){
                     int stamp=generation,epoch=playbackEpoch;
                     JSONObject payload=json("voice",voice,"text",fastText,"room",room,"session","director","revision",revision);
-                    a.read(c->c.raw("voice/speak",payload,null),bytes->{
-                        if(stamp==generation&&epoch==playbackEpoch&&call!=null&&readAloud.isChecked()&&hostAudio.isChecked())
-                            play(bytes);
+                    a.read(c->a.setup.api.preview(c,payload),bytes->{
+                        if(stamp!=generation||epoch!=playbackEpoch||call==null||!readAloud.isChecked()||!hostAudio.isChecked())return;
+                        if(bytes==null||bytes.length==0){issue("No audio returned. Read the answer here.");return;}
+                        play(bytes);
                     });
                 }else if(!hostAudio.isChecked()){
                     int split=end?fastText.length():Math.max(fastText.lastIndexOf('.'),Math.max(fastText.lastIndexOf('?'),fastText.lastIndexOf('!')))+1;
@@ -653,14 +666,17 @@ final class Director {
                         r->{close();a.open("run/"+r.optString("id"));}))));
     }
     private void listen(){
+        if(localRecording!=null){if(listening)localRecording.finish();return;}
         if(listening){stopInput();return;}
-        if(Build.VERSION.SDK_INT<31||!SpeechRecognizer.isOnDeviceRecognitionAvailable(a)){issue("Offline dictation is unavailable. You can type a request.");return;}
+        if(useLocalRecorder&&!SetupChoices.omni(a)){issue("Select Liquid Omni again to record on this device.");return;}
+        if(!useLocalRecorder&&!a.setup.api.hasRecognizer(a)){issue("No offline microphone service. Set up voice or type a request.");return;}
         if(a.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             if(requestedMic==callID)return;
             requestedMic=callID;
             a.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);return;
         }
         stopInput();
+        if(useLocalRecorder){localListen();return;}
         try{
             recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(a);
             final SpeechRecognizer source=recognizer;
@@ -686,7 +702,14 @@ final class Director {
                     finished=true;
                     if(source==recognizer&&fold!=null)fold.listening(false);
                 }
-                public void onError(int code){if(source==recognizer){stopInput();issue("Dictation paused · "+code+". Type or listen again.");}}
+                public void onError(int code){
+                    if(source!=recognizer)return;
+                    stopInput();
+                    if(SetupChoices.omni(a)&&(code==SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED||
+                            code==SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE||code==SpeechRecognizer.ERROR_SERVER_DISCONNECTED)){
+                        useLocalRecorder=true;setLabels();issue("Android dictation is unavailable. Tap the phone to use Liquid on this device.");
+                    }else issue("Dictation paused. Type or listen again.");
+                }
                 private void words(Bundle packet,boolean end){
                     if(source!=recognizer)return;
                     ArrayList<String> result=packet.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -710,15 +733,75 @@ final class Director {
                 public void onPartialResults(Bundle r){words(r,false);}
                 public void onEvent(int i,Bundle b){}
             });
-            Intent request=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
+            Intent request=DeviceSpeech.intent(a.setup.dictationLanguage());
             a.feedback.quiet();
             recognizer.startListening(request);
             if(source!=recognizer)return;
             captureState(true);
             mic.setSelected(true);mic.setContentDescription("Stop listening");
-        }catch(Exception e){stopInput();issue("Microphone unavailable. Type a request.");}
+        }catch(Exception e){
+            stopInput();
+            if(SetupChoices.omni(a)){useLocalRecorder=true;setLabels();issue("Tap the phone to use Liquid on this device.");}
+            else issue("Microphone unavailable. Type a request.");
+        }
+    }
+    private void localListen(){
+        if(!SetupChoices.omni(a)||!a.online||call==null)return;
+        interrupt();
+        final LocalUtterance capture=new LocalUtterance();
+        final OfficeClient office=a.client;
+        final String before=input.getText().toString();
+        final boolean fromPhone=direct;
+        localRecording=capture;
+        a.feedback.quiet();
+        mic.setSelected(true);mic.setContentDescription("Finish recording");
+        fold.setContentDescription("Finish recording");
+        issue("Listening on this device. Pause to finish.");
+        captureState(true);
+        listen.execute(()->{
+            if(capture.cancelled())return;
+            try{
+                byte[] pcm=capture.read(a.setup.api.microphone(),level->audioUI.post(()->{
+                    if(localRecording==capture&&listening&&fold!=null)fold.input(level);
+                }));
+                if(capture.cancelled()){java.util.Arrays.fill(pcm,(byte)0);return;}
+                audioUI.post(()->{
+                    if(localRecording!=capture||call==null||a.client!=office||!SetupChoices.omni(a)){
+                        java.util.Arrays.fill(pcm,(byte)0);
+                        if(localRecording==capture)stopInput();
+                        return;
+                    }
+                    if(pcm.length==0){stopInput();issue("No speech heard. Try again or type.");return;}
+                    captureState(false);mic.setEnabled(false);
+                    issue("Transcribing on this device…");
+                    listen.execute(()->transcribe(capture,office,pcm,before,fromPhone));
+                });
+            }catch(Exception failure){
+                audioUI.post(()->{if(localRecording==capture){stopInput();issue("Couldn’t record. Check the microphone or type a request.");}});
+            }
+        });
+    }
+    private void transcribe(LocalUtterance capture,OfficeClient office,byte[] pcm,String before,boolean fromPhone){
+        try{
+            if(capture.cancelled())return;
+            String words=a.setup.api.localTranscript(office,pcm,capture.request);
+            audioUI.post(()->{
+                if(localRecording!=capture||call==null)return;
+                localRecording=null;stopInput();
+                if(a.client!=office||!SetupChoices.omni(a)){issue("The model changed. Record again on this device.");return;}
+                if(words.isEmpty()){issue("No speech heard. Try again or type.");return;}
+                String current=input.getText().toString();
+                transcript=current+(current.isEmpty()||Character.isWhitespace(current.charAt(current.length()-1))?"":" ")+words;
+                input.setText(transcript);input.setSelection(transcript.length());
+                boolean automatic=fromPhone&&before.isEmpty()&&current.isEmpty()&&localTurnReady()&&
+                        offlinePlayback(hostAudio.isChecked(),voice,localOutput&&tts!=null);
+                direct=false;
+                if(automatic)send(transcript,true);
+                else issue("Review your words, then tap Ask to send.");
+            });
+        }catch(Exception error){
+            audioUI.post(()->{if(localRecording==capture){stopInput();issue("Couldn’t transcribe locally. Try a shorter recording or type.");}});
+        }finally{java.util.Arrays.fill(pcm,(byte)0);}
     }
     void permission(boolean ok){
         if(call==null||requestedMic!=callID)return;
@@ -728,9 +811,15 @@ final class Director {
     }
     private void stopInput(){
         requestedMic=-1;
+        if(localRecording!=null){
+            LocalUtterance capture=localRecording;localRecording=null;
+            capture.cancel();
+            if(!listen.isShutdown())listen.execute(capture.request::interrupt);
+        }
         if(recognizer!=null){SpeechRecognizer old=recognizer;recognizer=null;old.cancel();old.destroy();}
         captureState(false);
-        if(mic!=null){mic.setSelected(false);mic.setContentDescription("Listen on this device");}
+        if(mic!=null){mic.setEnabled(true);mic.setSelected(false);mic.setContentDescription("Listen on this device");}
+        if(fold!=null&&useLocalRecorder)fold.setContentDescription("Stop voice");
     }
     void play(byte[] bytes){
         a.feedback.quiet();

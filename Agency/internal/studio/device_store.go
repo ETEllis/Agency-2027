@@ -79,3 +79,30 @@ func (s *deviceStore) set(name, value string) error {
 	}
 	return os.Rename(file.Name(), s.path(name))
 }
+
+// OpenHost uses the service manager's read-only native credential path on
+// dedicated headless systems. Mobile key material never crosses this boundary.
+func OpenHost(dir string) (*Office, error) {
+	root := os.Getenv("CREDENTIALS_DIRECTORY")
+	if root == "" {
+		return Open(dir)
+	}
+	if !filepath.IsAbs(root) {
+		return nil, errors.New("invalid service credential directory")
+	}
+	name := filepath.Join(root, "office.key")
+	info, err := os.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != 32 || info.Mode().Perm()&0077 != 0 {
+		return nil, errors.New("expected a private service credential")
+	}
+	key, err := os.ReadFile(name)
+	if err != nil {
+		return nil, errors.New("cannot read service credential")
+	}
+	defer clear(key)
+	o, err := OpenDevice(dir, base64.StdEncoding.EncodeToString(key))
+	if err == nil {
+		o.headless = true
+	}
+	return o, err
+}

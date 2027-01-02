@@ -106,6 +106,7 @@ extension StudioAPI {
     func spoken(_ value: SpeechRequest) async throws -> Data {
         var req = try request("voice/speak",body:JSONEncoder().encode(value))
         req.setValue("audio/*",forHTTPHeaderField:"Accept")
+        if value.voice.hasPrefix("local:agency-") { req.timeoutInterval = 110 }
         return try await data(req).0
     }
 

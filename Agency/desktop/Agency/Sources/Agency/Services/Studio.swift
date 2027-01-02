@@ -115,6 +115,71 @@ final class Studio {
     @ObservationIgnored var setupPresenter: UUID?
     private(set) var usingEmbeddedDevice = false
 
+    private(set) var usingNativeOffice = false
+    private(set) var deviceModelIssue: String?
+    private(set) var checkingDeviceModel = false
+    @ObservationIgnored private var deviceModel: AppleModelBridge?
+    var deviceModelAvailability: AppleModelBridge.Availability? {
+        usingNativeOffice && owner ? .current : nil
+    }
+
+    /// Authority comes from the process we launched, never from seeing
+    /// localhost in a pasted address or a remembered pairing.
+    func refreshDeviceModel() async {
+        guard let api, usingNativeOffice, owner, !checkingDeviceModel,
+              let availability = deviceModelAvailability else { return }
+        let session = zone
+        guard availability == .ready else {
+            if deviceModel != nil || state.profile("apple")?.ready == true {
+                deviceModel?.stop()
+                deviceModel = nil
+                try? await api.registerAppleModel(nil)
+                if zone == session { await refresh(force:true) }
+            }
+            return
+        }
+        if deviceModel?.running == true && state.profile("apple")?.ready == true { return }
+        checkingDeviceModel = true
+        defer { if zone == session { checkingDeviceModel = false } }
+        deviceModel?.stop()
+        let bridge = AppleModelBridge()
+        deviceModel = bridge
+        deviceModelIssue = nil
+        do {
+            let registration = try await bridge.start(context:AppleModelBridge.contextSize)
+            guard zone == session, !Task.isCancelled else { bridge.stop(); return }
+            try await api.registerAppleModel(registration)
+            guard zone == session else { bridge.stop(); return }
+            await refresh(force:true)
+            guard zone == session else { bridge.stop(); return }
+            if state.profile("apple")?.ready != true {
+                deviceModelIssue = "The device model hasn’t finished connecting. Refresh to check again."
+            }
+        } catch {
+            bridge.stop()
+            guard session == zone else { return }
+            deviceModel = nil
+            deviceModelIssue = "Apple’s model couldn’t connect. Refresh to try again."
+        }
+    }
+
+    private func detachDeviceModel() {
+        if let deviceModel {
+            deviceModel.stop()
+            if let api, usingNativeOffice, owner {
+                let local = StudioAPI(api.identity)
+                Task {
+                    try? await local.registerAppleModel(nil)
+                    local.session.invalidateAndCancel()
+                }
+            }
+        }
+        deviceModel = nil
+        usingNativeOffice = false
+        deviceModelIssue = nil
+        checkingDeviceModel = false
+    }
+
     var paired: Bool { api != nil }
     var address: String { api?.identity.origin.absoluteString ?? "" }
     var canSubmit: Bool { paired && online && !sending }
@@ -150,16 +215,17 @@ final class Studio {
         openingLocal = true
         defer { openingLocal = false }
         if let identity = await DeviceOffice.startIfAvailable(), !Task.isCancelled, !paired {
-            await connect(identity, remember:false)
+            await connect(identity, remember:false, nativeOffice:true)
         }
     }
     #endif
 
-    func connect(_ identity: OfficeIdentity, remember: Bool, restoring: Bool = false) async {
+    func connect(_ identity: OfficeIdentity, remember: Bool, restoring: Bool = false,
+                 nativeOffice: Bool = false, configuration: URLSessionConfiguration = .ephemeral) async {
         guard !isValidating else { return }
         isValidating = true
         defer { isValidating = false }
-        let candidate = StudioAPI(identity)
+        let candidate = StudioAPI(identity,configuration:configuration)
         do {
             guard let (snapshot, tag) = try await candidate.state(etag: nil) else {
                 throw StudioError.issue("The office hasn’t supplied its first snapshot.")
@@ -173,9 +239,13 @@ final class Studio {
                 UserDefaults.standard.removeObject(forKey: "hasPairing")
             }
             hasSavedIdentity = remember
+            detachDeviceModel()
             api?.session.invalidateAndCancel()
             #if os(iOS)
             usingEmbeddedDevice = await DeviceOffice.isLocal(identity)
+            usingNativeOffice = nativeOffice && usingEmbeddedDevice
+            #else
+            usingNativeOffice = nativeOffice && PackagedOffice.shared.owns(identity)
             #endif
             setupPresenter = nil
             zone = UUID()
@@ -195,6 +265,7 @@ final class Studio {
     }
 
     func disconnect() {
+        detachDeviceModel()
         zone = UUID()
         setupPresenter = nil
         usingEmbeddedDevice = false
@@ -300,7 +371,9 @@ final class Studio {
                 notice = .init(title: "Confirmation interrupted", text: "Review the office before submitting again. No automatic retry was made.")
                 await refresh(force: true)
             } else {
-                show("Office declined the request", error)
+                if action.key?.nonempty != nil {
+                    notice = .init(title:"Couldn’t save that connection", text:"Check the key, account and model, then try again.")
+                } else { show("Office declined the request", error) }
             }
             return nil
         }
@@ -545,6 +618,10 @@ final class PackagedOffice {
             ?? user.appendingPathComponent(".agency/studio", isDirectory: true)
     }
 
+    func owns(_ candidate: OfficeIdentity) -> Bool {
+        candidate == identity && process?.isRunning == true
+    }
+
     func stop() {
         if let process, process.isRunning { process.terminate() }
         try? lifetime?.fileHandleForWriting.close()
@@ -672,7 +749,7 @@ extension Studio {
         defer { openingLocal = false }
         do {
             let identity = try await PackagedOffice.shared.start()
-            await connect(identity,remember:false)
+            await connect(identity,remember:false,nativeOffice:true)
             if !paired { PackagedOffice.shared.stop() }
         } catch {
             if !Task.isCancelled { show("Couldn’t start the local office", error) }

@@ -27,7 +27,6 @@ import org.json.JSONObject;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -40,8 +39,18 @@ final class FirstRun {
     private static final String[] LABELS={"OpenAI Responses","OpenAI Chat","Anthropic","Google Gemini","OpenRouter","OpenAI-compatible","Ollama","LM Studio","MLX"};
     private static final String SAMPLE="Agency. Your intent, multiplied.";
     private static final String DEVICE="device";
-    private enum Page { ACCOUNT, MODEL, CHECK, VOICE }
+    private enum Page { ACCOUNT, MODEL, CHECK, VOICE, AWAY, CONTACT }
     private final MainActivity a;
+    private final SetupStart start;
+    private final SetupAway away;
+    private final ContactDesk contacts;
+    private boolean contactFromSetup;
+    private final DeviceSpeech dictation;
+    private final Runnable voiceTimeout=this::voiceTimedOut;
+    private final SetupLookup lookup;
+    private JSONObject voiceCatalog;
+    private boolean modelOptions,replaceModelKey,voiceChosen,launchBrowser;
+    private boolean advanced,showConnections,chatInstalled;
     private Page page=Page.ACCOUNT;
     private String returnTo="office",busy="",error="";
     private boolean initial,hidden,waiting,requestedLogin;
@@ -52,7 +61,7 @@ final class FirstRun {
     private JSONObject account,inventory,connection;
     private String sourceProfile="",connectorName="";
     private boolean libraryOnly,replaceVoiceKey;
-    private String offlineIssue="";
+    private String offlineIssue="",loginNote="";
     private String provider="",url="",manualID="",effort="auto",label="",pendingProfile="",tested="";
     private JSONObject catalog,selected;
     private boolean manual;
@@ -62,24 +71,77 @@ final class FirstRun {
     private TextToSpeech preview;
     private List<Voice> installed=new ArrayList<>();
     private String chosenDeviceVoice="";
-    private boolean loadingVoice,previewReady;
+    private boolean loadingVoice,previewReady,voiceChecked;
+    private Intent installer;
     private long audioGeneration;
 
     // Rehearsals can supply a transport that never touches the network. The
     // only runtime implementation routes through the authenticated client.
     static class Transport {
+        boolean hasVoiceEngine(MainActivity a){return SetupChoices.hasVoiceEngine(a);}
+        boolean hasRecognizer(MainActivity a){return SetupChoices.dictation(a);}
+        LocalUtterance.Source microphone()throws Exception{return LocalUtterance.microphone();}
+        String localTranscript(OfficeClient client,byte[] pcm,OfficeClient.Stream request)throws Exception{
+            return client.localTranscript(pcm,request);
+        }
+        Intent voiceInstaller(MainActivity a){return SetupChoices.voiceInstaller(a);}
         JSONObject call(OfficeClient client,String path,JSONObject body) throws Exception {
             if("state".equals(path))return client.state(true);
             if("action".equals(path))return client.action(body);
             return client.request(path,body);
         }
+        JSONObject contact(OfficeClient client,JSONObject body,String requestID) throws Exception {
+            return new JSONObject(new String(client.raw("contact/action",body,requestID),StandardCharsets.UTF_8));
+        }
         byte[] preview(OfficeClient client,JSONObject body) throws Exception {
             return client.raw("voice/speak",body,null);
         }
+        void turn(OfficeClient client,JSONObject body,OfficeClient.Stream socket,OfficeClient.VoiceHandler handler)throws Exception{
+            client.voice(body,socket,handler);
+        }
     }
-    private final Transport api;
+    final Transport api;
     FirstRun(MainActivity host){this(host,new Transport());}
-    FirstRun(MainActivity host,Transport transport){a=host;api=transport;}
+    FirstRun(MainActivity host,Transport transport){
+        a=host;api=transport;
+        start=new SetupStart(a,this);lookup=new SetupLookup(a,this);away=new SetupAway(a,this);
+        contacts=new ContactDesk(a,this);
+        dictation=new DeviceSpeech(a,()->{
+            if(ready()&&(page==Page.ACCOUNT||page==Page.VOICE&&DEVICE.equals(voiceProvider)))redraw(true);
+        });
+    }
+    String dictationLanguage(){return dictation.language();}
+    boolean needsVoice(){
+        return !voiceChosen&&!loadingVoice&&voiceChecked&&SetupChoices.preferredVoice(installed,chosenDeviceVoice,Locale.getDefault())==null;
+    }
+    boolean useOmniWhenReady(){return a.deviceOffice&&!voiceChosen&&(needsVoice()||loadingVoice&&chosenDeviceVoice.isEmpty());}
+    void androidVoiceAction(LinearLayout panel){
+        if(installer==null){
+            hint(panel,"Android has no voice installer here. You can still type.");return;
+        }
+        boolean play=Intent.ACTION_VIEW.equals(installer.getAction());
+        button(panel,play?"Get Android voices on Google Play":"Install Android voices",false,()->{
+            try{a.startActivity(installer);}
+            catch(RuntimeException unavailable){message("The voice installer isn’t available. You can still type.");}
+        });
+    }
+    boolean canDictate(){return dictation.status()==DeviceSpeech.Availability.READY||dictation.status()==DeviceSpeech.Availability.UNKNOWN;}
+    private void dictationStatus(LinearLayout panel,boolean detail){
+        switch(dictation.status()){
+            case UNAVAILABLE:hint(panel,"Offline dictation is unavailable. You can type instead.");break;
+            case DOWNLOAD:
+                button(panel,"Download offline dictation · "+Locale.forLanguageTag(dictation.language()).getDisplayLanguage(),false,dictation::download);
+                break;
+            case PENDING:
+                hint(panel,"Android is preparing offline dictation. You can already type.");
+                if(detail)button(panel,"Check dictation",false,dictation::check);
+                break;
+            case READY:
+                if(detail)hint(panel,"Offline dictation · "+Locale.forLanguageTag(dictation.language()).getDisplayName());
+                break;
+            default:break;
+        }
+    }
 
     static String preferenceKey(String host,String device){
         return "agency.setup.2."+UUID.nameUUIDFromBytes((host+"\n"+device).getBytes(StandardCharsets.UTF_8));
@@ -99,8 +161,10 @@ final class FirstRun {
         return false;
     }
     static String defaultProfile(List<JSONObject> profiles,String requested){
-        if(contains(profiles,requested))return requested;
+        for(JSONObject p:profiles)if(p.optBoolean("ready")&&requested.equals(p.optString("id")))return requested;
+        for(JSONObject p:profiles)if(p.optBoolean("ready")&&p.optBoolean("local"))return p.optString("id");
         for(JSONObject p:profiles)if(p.optBoolean("ready"))return p.optString("id");
+        if(contains(profiles,requested))return requested;
         return profiles.isEmpty()?"":profiles.get(0).optString("id");
     }
     static boolean verificationLink(String raw){
@@ -109,6 +173,30 @@ final class FirstRun {
             return "https".equals(url.getScheme())&&"auth.openai.com".equals(url.getRawAuthority())
                     &&"/codex/device".equals(url.getRawPath())&&url.getRawQuery()==null&&url.getRawFragment()==null;
         }catch(Exception bad){return false;}
+    }
+    static boolean browserLink(String raw){
+        try{
+            URI url=new URI(raw);
+            if(!"https".equals(url.getScheme())||!"auth.openai.com".equals(url.getRawAuthority())||
+                    !"/api/accounts/authorize".equals(url.getRawPath())||url.getRawFragment()!=null)return false;
+            java.util.Set<String> fields=new java.util.HashSet<>();
+            for(String pair:url.getRawQuery().split("&")){
+                String field=pair.split("=",2)[0];
+                if(!field.matches("[A-Za-z0-9._-]+")||!fields.add(field))return false;
+            }
+            Uri query=Uri.parse(raw);
+            for(String field:new String[]{"redirect_uri","client_id","response_type","state","nonce","ext_agent_host_id","code_challenge","code_challenge_method"}){
+                if(query.getQueryParameters(field).size()!=1||query.getQueryParameter(field).isEmpty())return false;
+            }
+            String client=query.getQueryParameter("client_id");
+            if(!"dynamic_agent_client".equals(client)&&!client.matches("oaiapp_[A-Za-z0-9_-]+"))return false;
+            if(!"code".equals(query.getQueryParameter("response_type"))||
+                    !"S256".equals(query.getQueryParameter("code_challenge_method")))return false;
+            URI target=new URI(query.getQueryParameter("redirect_uri"));
+            return "http".equals(target.getScheme())&&target.getPort()>0&&target.getPort()<=65535&&
+                    ("127.0.0.1:"+target.getPort()).equals(target.getRawAuthority())&&
+                    "/auth/callback".equals(target.getRawPath())&&target.getRawQuery()==null&&target.getRawFragment()==null;
+        }catch(Exception invalid){return false;}
     }
     static String[] levels(JSONObject info){
         List<String> values=new ArrayList<>();values.add("auto");
@@ -139,13 +227,14 @@ final class FirstRun {
     }
     static String providerName(String id){
         if("codex".equals(id))return "ChatGPT";
+        if("starter".equals(id))return "On this device";
         for(int i=0;i<PROVIDERS.length;i++)if(PROVIDERS[i].equals(id))return LABELS[i];
         return id;
     }
     static boolean localEndpoint(String provider,String endpoint,String model){
         String name=model.toLowerCase(Locale.ROOT);
         if(name.contains(":cloud")||name.contains("-cloud")||name.contains("@cloud"))return false;
-        if(endpoint.isEmpty())return "ollama".equals(provider)||"lmstudio".equals(provider)||"mlx".equals(provider);
+        if(endpoint.isEmpty())return "starter".equals(provider)||"ollama".equals(provider)||"lmstudio".equals(provider)||"mlx".equals(provider);
         try{
             URI uri=new URI(endpoint);
             String host=uri.getHost();
@@ -161,6 +250,45 @@ final class FirstRun {
         begin(true);return true;
     }
     void open(){begin(false);}
+    void openModels(){begin(false);showConnections=true;}
+    void openVoice(String id){
+        if(active()||!a.owner()||a.client==null)return;
+        reset();a.voice.close();hidden=false;returnTo=a.route;
+        a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        page=Page.VOICE;chosenDeviceVoice=localVoice();
+        dictation.check();deviceVoices(true);redraw(false);
+        send("Finding voice services…","Couldn’t open this voice service. Try again.",c->api.call(c,"voice/settings",null),prefs->{
+            speech=prefs;
+            fast=prefs.optString("fast");
+            if(!contains(a.models(),fast))fast=defaultProfile(a.models(),a.state.optString("defaultModel","local"));
+            JSONObject row=item(speech,"providers",id);
+            if(row==null||!row.optBoolean("tts")){message("Choose an available voice service.");return;}
+            pickVoiceProvider(row);replaceVoiceKey=true;redraw(false);
+        });
+    }
+    boolean inContacts(){return active()&&page==Page.CONTACT;}
+    boolean canUseContacts(){return inContacts()&&a.owner()&&ready()&&!hidden&&busy.isEmpty()&&a.online;}
+    String closeLabel(){return inContacts()?"Close":"Set up later";}
+    void openContacts(){
+        if(!a.owner()||a.client==null||!busy.isEmpty())return;
+        boolean existingSetup=active();
+        if(!existingSetup){
+            reset();a.voice.close();hidden=false;returnTo=a.route;
+            a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+        contactFromSetup=existingSetup;
+        cancelRequests();clearDraft();stopPreview();dictation.stop();
+        page=Page.CONTACT;initial=false;error="";redraw(false);contacts.load();
+    }
+    void openAway(){
+        if(!a.owner()||a.client==null||!busy.isEmpty())return;
+        if(!active()){
+            reset();a.voice.close();hidden=false;returnTo=a.route;
+            a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+        cancelRequests();clearDraft();stopPreview();
+        page=Page.AWAY;initial=false;error="";redraw(false);away.load();
+    }
     private void begin(boolean automatic){
         if(active()||a.client==null)return;
         reset();
@@ -169,21 +297,43 @@ final class FirstRun {
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         page=a.owner()?Page.ACCOUNT:Page.VOICE;
         chosenDeviceVoice=localVoice();
+        dictation.check();
+        chatInstalled=a.owner()&&SetupChoices.chatAppInstalled(a);
         if(!a.owner()){redraw(false);deviceVoices(true);return;}
         a.setupPage(ROUTE,false);
+        deviceVoices(true);
         status(null);
     }
     private void exit(boolean completed){
         if(!active())return;
         prefs().edit().putBoolean(preferenceKey(),completed).apply();
-        String destination=completed&&!initial&&"setup".equals(returnTo)?"office":returnTo;
+        String destination=completed&&!initial&&("setup".equals(returnTo)||"models".equals(returnTo)||"voice".equals(returnTo))?"office":returnTo;
         reset();
+        a.applyIncomingLink(false);
         if(completed&&"office".equals(destination))a.show(destination);
         else a.setupPage(destination,false);
     }
-    void skip(){exit(false);}
+    boolean atStart(){return ready()&&a.online&&a.owner()&&!hidden&&page==Page.ACCOUNT&&!waiting&&busy.isEmpty();}
+    void finishLocal(String id,boolean officeSpeech){
+        JSONObject selected=a.find("profiles",id);
+        if(selected==null||!selected.optBoolean("ready")||!selected.optBoolean("local")){
+            message("The local model changed. Scan again.");return;
+        }
+        if(a.brief.trim().isEmpty()||a.find("profiles",a.model)==null||!a.find("profiles",a.model).optBoolean("ready"))a.model=id;
+        if(!voiceChosen)prefs().edit().putString(preferenceKey()+".voice",chosenDeviceVoice).putBoolean(preferenceKey()+".host",officeSpeech).apply();
+        exit(true);
+    }
+    void skip(){
+        if(inContacts()){
+            if(contactFromSetup)toAccount();
+            else{String destination=returnTo;reset();a.setupPage(destination,false);}
+            return;
+        }
+        exit(false);
+    }
     void switchOffice(){a.links.paste();}
     void back(){
+        if(inContacts()){if(!contacts.back())skip();return;}
         if(page==Page.ACCOUNT||!a.owner()){skip();return;}
         toAccount();
     }
@@ -195,16 +345,19 @@ final class FirstRun {
     void foreground(){
         hidden=false;
         if(!active())return;
+        if(inContacts()){if(busy.isEmpty())contacts.load();return;}
+        if(page==Page.ACCOUNT||page==Page.VOICE)dictation.check();
         redraw(true);
         if(page==Page.ACCOUNT&&busy.isEmpty())status(null);
         else if(page==Page.VOICE&&!previewReady&&!loadingVoice)deviceVoices(true);
     }
     void background(){
-        hidden=true;a.ui.removeCallbacks(poll);
-        clearSecret();hideCode();stopPreview();
+        hidden=true;a.ui.removeCallbacks(poll);start.pause();dictation.stop();contacts.background();
+        if(credential!=null)clearKeyResults();
+        clearSecret();hideCode();stopPreview();voiceChecked=false;
     }
     private void cancelRequests(){
-        epoch++;busy="";waiting=false;
+        epoch++;busy="";waiting=false;start.reset();
         a.ui.removeCallbacks(poll);
     }
     private void hideCode(){
@@ -213,26 +366,29 @@ final class FirstRun {
         if(account!=null){account.remove("verificationUri");account.remove("userCode");}
     }
     private void clearSecret(){
-        if(credential!=null)credential.setText("");
+        lookup.reset();
+        EditText old=credential;
         credential=null;
+        if(old!=null)old.setText("");
     }
     private void clearDraft(){
-        clearSecret();hideCode();account=null;catalog=null;selected=null;
+        contacts.clear();away.clear();clearSecret();hideCode();account=null;catalog=null;selected=null;
         provider=url=manualID=label=pendingProfile=tested="";effort="auto";manual=false;
         sourceProfile=connectorName="";connection=null;libraryOnly=false;replaceVoiceKey=false;
-        speech=null;chosenVoice=null;voices.clear();
+        speech=null;chosenVoice=null;voiceCatalog=null;voices.clear();modelOptions=false;replaceModelKey=false;
         fast=voiceModel=cursor=query="";voiceProvider=DEVICE;
     }
     void reset(){
-        cancelRequests();clearDraft();stopPreview();
+        cancelRequests();clearDraft();stopPreview();dictation.stop();
         a.voice.silence();
-        error="";initial=false;requestedLogin=false;chosenDeviceVoice="";inventory=null;offlineIssue="";
+        error="";initial=false;requestedLogin=false;chosenDeviceVoice="";inventory=null;offlineIssue="";loginNote="";voiceChecked=false;installer=null;
+        advanced=false;showConnections=false;voiceChosen=false;launchBrowser=false;
         a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
-    private void redraw(boolean keep){if(!hidden)a.setupPage(ROUTE,keep);}
-    private void message(String text){error=text;redraw(true);}
+    void redraw(boolean keep){if(!hidden)a.setupPage(ROUTE,keep);}
+    void message(String text){error=text;redraw(true);}
     private boolean ready(){return active()&&a.client!=null&&!a.isDestroyed()&&!a.isFinishing();}
-    private <T> void send(String progress,String failure,MainActivity.Request<T> task,Consumer<T> accept){
+    <T> void send(String progress,String failure,MainActivity.Request<T> task,Consumer<T> accept){
         if(!ready()||!busy.isEmpty())return;
         if(!a.online){message("Reconnect to your office to continue.");return;}
         final int generation=++epoch;
@@ -266,10 +422,12 @@ final class FirstRun {
             return new JSONObject[]{response,api.call(c,"state",null)};
         },both->{a.apply(both[1],false);result.accept(both[0]);});
     }
-    private void withPolicy(boolean local,Runnable after){
+    void withPolicy(boolean local,Runnable after){
+        if(!ready()||hidden)return;
         if(local||!a.state.optBoolean("localOnly",true)){after.run();return;}
+        final int generation=epoch;
         a.confirm("Allow hosted providers?","This changes routing for this office. A hosted model or voice can receive work you send and may incur charges.","Allow hosted",()->{
-            if(!ready()||!a.owner())return;
+            if(!ready()||hidden||!a.owner()||generation!=epoch)return;
             action(json("action","localOnly","enabled",false),"Updating routing…","Couldn’t change office routing.",r->{
                 if(a.state.optBoolean("localOnly",true))message("This office still allows only local providers.");
                 else after.run();
@@ -282,16 +440,17 @@ final class FirstRun {
         a.brand();
         if(a.wide())a.placeWindow(support);
         a.gap(a.column,a.wide()?16:12);
-        String stage=page==Page.ACCOUNT?"Account":page==Page.VOICE?"Voice":"Model";
-        String count=page==Page.ACCOUNT?"1":page==Page.VOICE?"3":"2";
-        a.label(a.column,a.owner()?stage+"   "+count+" / 3":"This device");
-        String heading=page==Page.ACCOUNT?"Set up Agency":page==Page.VOICE?"Give Director a voice":
+        String stage=page==Page.CONTACT?"Email, texts and calls":page==Page.AWAY?"Optional":page==Page.ACCOUNT?(a.deviceOffice?"This device":"Your office"):page==Page.VOICE?"Voice":"Model";
+        a.label(a.column,a.owner()?stage:"This device");
+        String heading=page==Page.CONTACT?"Contact desk":page==Page.AWAY?"An always-on office":page==Page.ACCOUNT?"Set up Agency":page==Page.VOICE?"Give Director a voice":
                 page==Page.CHECK?"Check your model":connectorName.isEmpty()?providerName(provider):connectorName;
         a.title(heading);
         a.gap(a.column,12);
         LinearLayout body=a.frosted(a.column);
         if(!a.owner())deviceVoice(body);
         else if(page==Page.ACCOUNT)account(body);
+        else if(page==Page.AWAY)away.draw(body);
+        else if(page==Page.CONTACT)contacts.draw(body);
         else if(page==Page.MODEL)model(body);
         else if(page==Page.CHECK)check(body);
         else voice(body);
@@ -299,17 +458,17 @@ final class FirstRun {
             TextView t=a.text(body,error.isEmpty()?busy:error,15,error.isEmpty()?a.muted:a.problem);
             t.setTextIsSelectable(false);t.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         }
-        if(page!=Page.ACCOUNT&&a.owner())a.button(a.column,"Back to connections",false,this::toAccount);
+        if(page!=Page.ACCOUNT&&a.owner()&&(!inContacts()||contactFromSetup))a.button(a.column,"Back to connections",false,this::toAccount);
         a.gap(a.column,8);
     }
-    private Button button(LinearLayout parent,String text,boolean primary,Runnable action){
+    Button button(LinearLayout parent,String text,boolean primary,Runnable action){
         Button b=a.button(parent,text,primary,action);
         b.setEnabled(busy.isEmpty());
         if(!busy.isEmpty())b.setAlpha(.58f);
         if(!primary)b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
         return b;
     }
-    private void hint(LinearLayout panel,String text){
+    void hint(LinearLayout panel,String text){
         a.text(panel,text,14,a.muted).setTextIsSelectable(false);
     }
     private void choice(LinearLayout panel,String text,Runnable task){
@@ -317,42 +476,131 @@ final class FirstRun {
         b.setTextColor(a.ink);
         b.setCompoundDrawablesRelative(null,null,a.glyph("down",a.muted,17),null);
     }
+    private Button entry(LinearLayout panel,String name,String mark,Runnable task){
+        Button row=button(panel,name,false,task);
+        row.setCompoundDrawablesRelative(a.glyph(mark,a.relay,19),null,a.glyph("arrow",a.muted,16),null);
+        row.setCompoundDrawablePadding(a.dp(11));
+        row.setTextColor(a.ink);
+        return row;
+    }
     private void keyField(LinearLayout panel,String name){
         EditText old=credential;
-        credential=a.secret(panel,name);credential.setTag("setup-key");
-        if(old!=null&&!hidden){credential.setText(old.getText().toString());old.setText("");}
+        EditText field=a.secret(panel,name);
+        credential=field;
+        field.setTag("setup-key");
+        field.setEnabled(busy.isEmpty());
+        if(old!=null&&!hidden){
+            field.setText(old.getText().toString());
+            old.setText("");
+        }
+        lookup.bind(panel);
+        a.observe(field,value->{
+            if(credential!=field||hidden)return;
+            clearKeyResults();
+            boolean auto=automaticLookup();
+            lookup.changed(auto&&!key().isEmpty());
+            if(!auto&&!key().isEmpty())lookup.show("Confirm the address, then tap Find models.",false);
+        });
+    }
+    private void clearKeyResults(){
+        error="";
+        if(page==Page.MODEL){
+            catalog=null;selected=null;manual=false;manualID="";effort="auto";
+        }else{
+            voiceCatalog=null;voiceModel="";voices.clear();cursor="";query="";
+            if(!libraryOnly)chosenVoice=null;
+        }
     }
     private String key(){return credential==null?"":a.value(credential);}
+    boolean keyActive(){return ready()&&!hidden&&a.owner()&&credential!=null&&!key().isEmpty()&&busy.isEmpty();}
+    private boolean automaticLookup(){
+        if(page==Page.VOICE)return "elevenlabs".equals(voiceProvider)||"fish".equals(voiceProvider)||"openai".equals(voiceProvider);
+        return SetupChoices.automaticCatalog(connection==null?provider:connection.optString("id"),provider,url);
+    }
+    void readKey(boolean explicit){
+        if(!keyActive()||!explicit&&!automaticLookup())return;
+        String value=key();
+        if(value.length()>8192||value.indexOf('\n')>=0||value.indexOf('\r')>=0||value.indexOf('\0')>=0){
+            lookup.show("Check that you pasted one complete key.",true);return;
+        }
+        if(value.startsWith("abl_")&&(page!=Page.MODEL||!"compatible".equals(provider)||!"https://api.refuseless.com/v1".equals(url))){
+            lookup.show("This looks like a Refuseless key. Choose Refuseless before pasting it.",true);return;
+        }
+        if(page==Page.VOICE){
+            if(!automaticLookup()){lookup.show("Choose a supported voice service.",true);return;}
+            lookup.approved(false,()->voiceCatalog(false));
+            return;
+        }
+        if(!validEndpoint())return;
+        if(connection!=null&&!automaticLookup()&&!connection.optString("id").startsWith("saved-")){
+            lookup.show("This provider’s address changed. Verify it in Advanced before connecting.",true);return;
+        }
+        lookup.approved(localEndpoint(provider,url,""),()->{
+            String service=provider;
+            JSONObject body=json("provider",provider,"baseURL",url,"key",key(),"model","",
+                    "profileID",sourceProfile.isEmpty()?null:sourceProfile);
+            lookup.fetch("Finding models…","Couldn’t load models. Check the key and try again.",
+                    c->api.call(c,"setup/catalog",body),result->{
+                if(!service.equals(result.optString("provider"))){
+                    lookup.show("The provider changed. Check your connection.",true);return;
+                }
+                List<JSONObject> models=items(result,"models");
+                models.removeIf(model->model.optString("id").trim().isEmpty());
+                if(models.isEmpty()){lookup.show("No models returned. Check access or enter a model ID in Advanced.",true);return;}
+                catalog=result;
+                lookup.show(models.size()+(models.size()==1?" model":" models")+" found. Nothing saved yet.",false);
+                selectModel(models.get(0));
+            });
+        });
+    }
 
     private void status(String operation){
         if(!ready()||hidden||page!=Page.ACCOUNT||!a.owner()||!busy.isEmpty())return;
         a.ui.removeCallbacks(poll);
+        if(inventory!=null&&!waiting&&operation==null)dictation.check();
+        start.pause();
         boolean polling=operation==null&&waiting;
-        send(polling?"":operation==null?"Checking sign-in…":"Updating sign-in…",
+        if(!loadingVoice&&!previewReady&&(!voiceChecked||operation==null&&!polling&&inventory!=null))deviceVoices(true);
+        send(polling?"":operation==null?"Finding your models and voices…":"Updating sign-in…",
                 "Couldn’t check ChatGPT. Try again or choose another connection.",
-                c->api.call(c,operation==null?"setup":"setup/login",operation==null?null:json("action",operation)),response->{
-            if(initial&&response.optBoolean("configured")){
+                c->{
+                    if(operation!=null)return api.call(c,"setup/login",json("action",operation));
+                    try{return api.call(c,"setup",null);}
+                    catch(Exception unavailable){
+                        if(unavailable instanceof OfficeClient.Failure&&((OfficeClient.Failure)unavailable).status==401)throw unavailable;
+                        return json(); // Other providers can still work without ChatGPT.
+                    }
+                },response->{
+            if(initial&&response.optBoolean("configured")&&!a.deviceOffice){
                 exit(true);return;
             }
             initial=false;
             hideCode();account=response.optJSONObject("codex");
-            if(account==null){message("Update your office host to set up ChatGPT.");return;}
-            String state=account.optString("state");
+            String state=account==null?"":account.optString("state");
+            if(operation!=null){
+                loginNote="";
+                if("logout".equals(operation)&&account!=null&&!account.optBoolean("signedIn"))
+                    loginNote=account.optString("message").contains("revocation")?
+                            "Signed out here. Check ChatGPT settings to confirm remote revocation.":"Signed out of ChatGPT.";
+            }
             waiting="pending".equals(state)||"starting".equals(state);
             if(hidden){hideCode();return;}
-            if(!waiting)requestedLogin=false;
-            redraw(polling);
-            if(waiting)a.ui.postDelayed(poll,2600);
-            else scan();
+            if(!waiting){requestedLogin=false;launchBrowser=false;}
+            if(waiting){
+                redraw(polling);
+                a.ui.postDelayed(poll,2600);
+                if(requestedLogin&&launchBrowser&&account.optBoolean("browser")&&
+                        browserLink(account.optString("verificationUri"))){launchBrowser=false;verify();}
+            }else scan();
         });
     }
     private void account(LinearLayout panel){
-        if(account==null){
-            hint(panel,"Start with ChatGPT, use your own API key or choose a local model.");
-            if(busy.isEmpty())button(panel,"Check ChatGPT",true,()->status(null));
-        }else if(waiting){
+        if(waiting&&account!=null){
             String code=account.optString("userCode");
-            if(code.matches("[A-Za-z0-9-]{4,32}")&&verificationLink(account.optString("verificationUri"))){
+            if(account.optBoolean("browser")&&browserLink(account.optString("verificationUri"))){
+                hint(panel,"Finish signing in with OpenAI in your browser, then come back here.");
+                button(panel,"Open OpenAI sign-in",true,this::verify);
+            }else if(code.matches("[A-Za-z0-9-]{4,32}")&&verificationLink(account.optString("verificationUri"))){
                 hint(panel,"Enter this one-time code on OpenAI’s sign-in page.");
                 codeView=a.text(panel,code,25,a.ink);
                 codeView.setTypeface(Typeface.MONOSPACE);codeView.setGravity(Gravity.CENTER);
@@ -360,27 +608,63 @@ final class FirstRun {
                 codeView.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
                 codeView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
                 button(panel,"Open OpenAI sign-in",true,this::verify);
-            }else hint(panel,"Waiting for sign-in on the office host…");
-            if(requestedLogin||!code.isEmpty())
+            }else hint(panel,"Waiting for OpenAI sign-in…");
+            if(requestedLogin||!code.isEmpty()||account.optBoolean("browser"))
                 button(panel,"Cancel sign-in",false,()->{waiting=false;hideCode();status("cancel");});
             if(!error.isEmpty())button(panel,"Check sign-in",false,()->status(null));
-        }else if(account.optBoolean("signedIn")){
-            hint(panel,"Signed in on your office host. Test a model to check plan access.");
-            button(panel,"Continue with ChatGPT",true,()->useService(serviceFor("codex"),null));
-        }else if("apikey".equals(account.optString("method"))||"other".equals(account.optString("method"))){
-            hint(panel,"Codex already uses another sign-in method. You can keep it or switch to ChatGPT in Codex on your computer.");
-            button(panel,"Check sign-in again",false,()->status(null));
-        }else if(!account.optBoolean("available")){
-            hint(panel,"Use ChatGPT through an office signed in on your computer, or connect an API directly here.");
-            button(panel,"Connect a ChatGPT office",true,this::switchOffice);
-            if(!a.deviceOffice)button(panel,"Check again",false,()->status(null));
-        }else{
-            if("failed".equals(account.optString("state")))hint(panel,"Sign-in didn’t finish. Try again or use a different connection.");
-            hint(panel,"Use your ChatGPT plan through Codex. OpenAI API and voice keys are separate.");
-            button(panel,"Sign in with ChatGPT",true,()->{requestedLogin=true;status("start");});
+            return;
         }
-        a.gap(panel,10);a.divider(panel);
-        if(!waiting)results(panel);
+        if(inventory==null&&error.isEmpty()){
+            if(busy.isEmpty())hint(panel,"Checking what’s available…");
+            return;
+        }
+        if(!loginNote.isEmpty())hint(panel,loginNote);
+        if(voiceChosen)hint(panel,"Voice saved. Choose a model to get replies.");
+        String sound="Text only";
+        Voice device=SetupChoices.preferredVoice(installed,chosenDeviceVoice,Locale.getDefault());
+        if(device!=null)sound=device.getLocale().getDisplayName()+" voice";
+        else if(loadingVoice)sound="Checking device voices…";
+        if(voiceChosen&&hostPlayback())sound="Your chosen voice";
+        if(needsVoice()&&SetupChoices.omni(a))sound="Liquid voice · English";
+        boolean local=start.draw(panel,items(inventory,"providers"),sound,!error.isEmpty());
+        if(local){
+            if(!SetupChoices.omni(a)&&!needsVoice())dictationStatus(panel,false);
+            a.gap(panel,12);a.divider(panel);
+        }
+        if(account==null){
+            hint(panel,"ChatGPT status unavailable. Other connections are still available.");
+        }else if(account.optBoolean("signedIn")){
+            hint(panel,account.optBoolean("browser")?"ChatGPT is connected.":"Signed in to ChatGPT on your computer.");
+            button(panel,"Continue with ChatGPT",!local,()->useService(serviceFor("codex"),null));
+        }else if("apikey".equals(account.optString("method"))||"other".equals(account.optString("method"))){
+            hint(panel,"Codex on your computer uses another login. To use your ChatGPT plan, sign in there with ChatGPT.");
+        }else if(!account.optBoolean("available")){
+            hint(panel,chatInstalled?"ChatGPT is installed. To use your plan, link a computer signed in to Codex.":
+                    "Use your ChatGPT plan through a computer signed in to Codex.");
+            button(panel,"Connect a ChatGPT office",false,this::switchOffice);
+        }else{
+            if("failed".equals(account.optString("state")))hint(panel,"Sign-in didn’t finish. Please try again.");
+            if(chatInstalled)hint(panel,"ChatGPT is installed. Agency needs its own sign-in.");
+            button(panel,"Sign in with ChatGPT",!local,()->{
+                Runnable signIn=()->{requestedLogin=true;launchBrowser=account.optBoolean("browser");status("start");};
+                withPolicy(false,signIn);
+            });
+        }
+        entry(panel,"Browse voices","sound",()->voices(""));
+        entry(panel,showConnections?"Hide models and providers":"Models and providers","director",()->{
+            showConnections=!showConnections;redraw(true);
+        });
+        if(showConnections)results(panel);
+        if(!local&&!showConnections&&inventory!=null&&!connections().isEmpty())
+            hint(panel,"Use an existing API key or choose a model you’ve connected.");
+        entry(panel,"Contact desk","inbox",this::openContacts);
+        entry(panel,"Keep working while I’m away","overnight",this::openAway);
+        a.divider(panel);
+        LinearLayout options=a.row(panel);
+        if(busy.isEmpty())button(options,"Scan again",false,()->status(null));
+        button(options,advanced?"Hide advanced options":"Advanced",false,()->{advanced=!advanced;redraw(true);});
+        if(!advanced)return;
+        a.divider(panel);
         if(a.deviceOffice&&serviceFor("responses")==null)button(panel,"Use an OpenAI API key",false,()->selectProvider("responses"));
         button(panel,"Advanced connection",false,this::chooseProvider);
         List<JSONObject> saved=new ArrayList<>();
@@ -392,16 +676,18 @@ final class FirstRun {
                 cancelRequests();clearDraft();initial=false;
                 pendingProfile=m.optString("id");page=Page.CHECK;redraw(false);
             }));
-        if(inventory==null||items(inventory,"voices").stream().allMatch(x->items(x,"voices").isEmpty())&&installed.isEmpty())
-            button(panel,"Set up voice only",false,()->voices(""));
-        if(account==null||account.optBoolean("available")||"apikey".equals(account.optString("method")))
-            button(panel,"Paste device link",false,this::switchOffice);
+        button(panel,"Paste device link",false,this::switchOffice);
         button(panel,"Link my device",false,a.links::invite);
+        if(account!=null&&account.optBoolean("browser")&&account.optBoolean("signedIn")){
+            if(a.deviceOffice)button(panel,"Sign out of ChatGPT",false,()->a.confirm("Sign out of ChatGPT?",
+                    "This removes the ChatGPT connection and pauses work that uses it.","Sign out",()->status("logout")));
+            else hint(panel,"Manage this ChatGPT sign-in on the device running your office.");
+        }
     }
     private void verify(){
         if(!active()||account==null||hidden)return;
         String destination=account.optString("verificationUri");
-        if(!verificationLink(destination)){message("Request a new sign-in code.");return;}
+        if(!(account.optBoolean("browser")?browserLink(destination):verificationLink(destination))){message("Request a new sign-in code.");return;}
         try{
             a.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(destination)).addCategory(Intent.CATEGORY_BROWSABLE));
         }catch(android.content.ActivityNotFoundException unavailable){message("OpenAI sign-in needs a browser on this device.");}
@@ -409,10 +695,11 @@ final class FirstRun {
 
     private void scan(){
         if(!ready()||hidden||!a.owner()||page!=Page.ACCOUNT||waiting)return;
-        if(!loadingVoice&&!previewReady)deviceVoices(true);
+        inventory=null;
         send("Finding your models and voices…","Scan unavailable. Retry or connect a provider manually.",
             c->api.call(c,"setup/scan",null),selection->{
                 inventory=selection;
+                start.update(selection.optJSONObject("starter"));
                 redraw(false);
             });
     }
@@ -445,13 +732,14 @@ final class FirstRun {
                 if(id.isEmpty())continue;
                 String name=model.optString("name",id);
                 String description=group+("local".equals(p.optString("method"))?" · Local":"");
+                if(p.has("live")&&!p.optBoolean("live"))description+=" · Saved";
                 if(model.optJSONArray("efforts")!=null&&model.optJSONArray("efforts").length()>0)
                     description+=" · Reasoning";
                 models.add(new SetupResults.Entry(name,description,id,()->useService(p,model)));
             }
             if(!chat){
-                String detail="local".equals(p.optString("method"))?"Local server":
-                        p.optBoolean("configured")?"Connected · Browse models":"Connect with an API key";
+                String detail=p.optBoolean("live")?("local".equals(p.optString("method"))?"Available locally":"Connected · Browse models"):
+                        p.optBoolean("configured")?"Saved connection · Check access":"Connect with an API key";
                 providers.add(new SetupResults.Entry(group,detail,type,()->useService(p,null)));
             }
         }
@@ -461,13 +749,11 @@ final class FirstRun {
             String totals=models.size()+" "+(models.size()==1?"model":"models")+"  ·  "+count+" "+(count==1?"voice":"voices");
             a.label(body,totals);
             SetupResults.draw(a,body,"Models",models,busy.isEmpty());
-            if(count>0)button(body,"Browse voices",false,()->voices(""));
             if(!providers.isEmpty()){
                 a.heading(body,"Connections");
                 SetupResults.draw(a,body,"Providers",providers,busy.isEmpty());
             }
         }
-        if(busy.isEmpty()&&!waiting)button(body,"Scan again",false,()->status(null));
     }
     private void useService(JSONObject row,JSONObject model){
         if(!ready()||!a.owner()||!busy.isEmpty())return;
@@ -477,6 +763,9 @@ final class FirstRun {
         sourceProfile=row.optString("profileID");
         connectorName=row.optString("name",providerName(provider));page=Page.MODEL;
         if(!items(row,"models").isEmpty())catalog=row;
+        if(model==null&&catalog!=null&&row.optBoolean("live")&&"codex".equals(provider)){
+            selectModel(items(row,"models").get(0));return;
+        }
         if(model!=null){selectModel(model);return;}
         redraw(false);
         if(catalog==null&&(row.optBoolean("configured")||"codex".equals(provider)))discover("");
@@ -487,7 +776,7 @@ final class FirstRun {
     }
     private JSONObject matchingProfile(){
         JSONObject saved=a.find("profiles",sourceProfile);
-        if(saved==null||!key().isEmpty()||!provider.equals(saved.optString("provider"))||!url.equals(saved.optString("baseURL")))return null;
+        if(saved==null||replaceModelKey||!key().isEmpty()||!provider.equals(saved.optString("provider"))||!url.equals(saved.optString("baseURL")))return null;
         return saved;
     }
 
@@ -507,7 +796,7 @@ final class FirstRun {
         if(!"codex".equals(provider)){
             if(connection==null)choice(panel,"Provider · "+providerName(provider),this::chooseProvider);
             else{
-                if(!url.isEmpty())hint(panel,url);
+                if(!url.isEmpty()&&(!automaticLookup()||modelOptions))hint(panel,url);
                 if(!connection.optBoolean("configured"))serviceShortcut(panel,connection);
             }
             if(connection==null&&("compatible".equals(provider)||"ollama".equals(provider)||"lmstudio".equals(provider)||"mlx".equals(provider))){
@@ -523,12 +812,25 @@ final class FirstRun {
                 });
                 hint(panel,a.deviceOffice?"A local address points to this device. Use HTTPS to reach another computer.":"A local address points to your paired computer.");
             }
-            if(connection==null||!connection.optBoolean("configured")&&!"local".equals(connection.optString("method"))){
-                keyField(panel,"API key, if needed");credential.setEnabled(busy.isEmpty());
-                hint(panel,"Verify the destination. The office stores a key only when you save the profile.");
-            }else hint(panel,"Using your existing connection.");
+            if(connection==null||replaceModelKey||!connection.optBoolean("configured")&&!"local".equals(connection.optString("method"))){
+                hint(panel,automaticLookup()?"Your office checks the key with this provider. It’s saved only when you connect.":
+                        "Verify the address before you send a key. It’s saved only when you connect.");
+                keyField(panel,automaticLookup()?"Paste API key":"API key, if needed");
+            }else{
+                hint(panel,connection.optBoolean("live",true)?"Using your existing connection.":
+                        "Saved connection. Refresh to check current model availability.");
+                if(automaticLookup())button(panel,"Use a different key",false,()->{
+                    replaceModelKey=true;clearKeyResults();redraw(true);
+                });
+            }
         }else hint(panel,"Model availability and reasoning levels come from your ChatGPT connection.");
-        button(panel,catalog==null?"Find models":"Refresh models",false,()->discover(""));
+        button(panel,catalog==null?"Find models":"Refresh models",false,()->{
+            if(key().isEmpty())discover("");else readKey(true);
+        });
+        button(panel,modelOptions?"Hide advanced options":"Advanced",false,()->{modelOptions=!modelOptions;redraw(true);});
+        modelFields(lookup.results(panel));
+    }
+    private void modelFields(LinearLayout panel){
         if(catalog!=null&&!items(catalog,"models").isEmpty()){
             choice(panel,selected==null?"Choose model":"Model · "+selected.optString("name",selected.optString("id")),this::chooseModel);
         }
@@ -537,7 +839,7 @@ final class FirstRun {
             field.setEnabled(busy.isEmpty());
             a.observe(field,s->{manualID=s.trim();});
             hint(panel,"Manual IDs use the provider’s default reasoning.");
-        }else{
+        }else if(modelOptions){
             button(panel,"Enter a model ID",false,()->{
                 selected=null;manual=true;effort="auto";manualID="";error="";redraw(true);
             });
@@ -554,15 +856,18 @@ final class FirstRun {
             String detail="adapter".equals(source)?"Adapter estimate":"provider".equals(source)?"Provider catalog":
                     "model".equals(source)?"Model metadata":"No level information";
             int context=contextLimit(provider,url,selected.optString("id"),selected.optInt("context"));
-            hint(panel,detail+(context>0?" · "+String.format(Locale.getDefault(),"%,d",context)+" token context":""));
+            if(modelOptions)hint(panel,detail+(context>0?" · "+String.format(Locale.getDefault(),"%,d",context)+" token context":""));
         }
         if(selected!=null||manual){
-            EditText title=a.edit(panel,"Profile name (optional)",label,false);
-            title.setTag("setup-profile");title.setEnabled(busy.isEmpty());a.observe(title,s->label=s.trim());
+            if(modelOptions){
+                EditText title=a.edit(panel,"Profile name (optional)",label,false);
+                title.setTag("setup-profile");title.setEnabled(busy.isEmpty());a.observe(title,s->label=s.trim());
+            }
             a.gap(panel,7);
-            button(panel,"Save new profile",true,this::saveProfile);
+            if(selected!=null)button(panel,"Connect & start",true,this::connectNow);
+            button(panel,"Save new profile",selected==null,()->saveProfile(false));
         }
-        if(!"codex".equals(provider)&&selected!=null)hint(panel,"Saving a new profile keeps existing work unchanged.");
+        if(selected!=null)hint(panel,"Saving a profile alone won’t send a test request.");
     }
     private boolean validEndpoint(){
         if(url.isEmpty()&&!"compatible".equals(provider))return true;
@@ -577,6 +882,10 @@ final class FirstRun {
     }
     private void discover(String details){
         if(!validEndpoint())return;
+        if(details.isEmpty()&&credential!=null&&key().isEmpty()&&automaticLookup()&&
+                (connection==null||replaceModelKey||!connection.optBoolean("configured"))){
+            lookup.show("Paste a key first.",true);return;
+        }
         withPolicy(localEndpoint(provider,url,details),()->{
             JSONObject request=json("provider",provider,"baseURL",url,"model",details,
                     "key",key().isEmpty()?null:key(),"profileID",sourceProfile.isEmpty()?null:sourceProfile);
@@ -599,20 +908,16 @@ final class FirstRun {
         List<JSONObject> options=items(catalog,"models");
         if(options.size()<24){a.choose("Choose model",options,this::selectModel);return;}
         LinearLayout box=a.vertical();
-        EditText filter=a.edit(box,"Find by model name or ID","",false);
-        LinearLayout rows=a.vertical();box.addView(rows,-1,-2);
         AlertDialog dialog=a.dialog("Choose model",box);
-        Consumer<String> display=q->{
-            rows.removeAllViews();int count=0;
-            for(JSONObject m:options){
-                String name=m.optString("name",m.optString("id"));
-                if(!(name+" "+m.optString("id")).toLowerCase(Locale.ROOT).contains(q.toLowerCase(Locale.ROOT)))continue;
-                if(++count>32){hint(rows,"Narrow the search to see more models.");break;}
-                button(rows,name,false,()->{dialog.dismiss();selectModel(m);});
-            }
-            if(count==0)hint(rows,"No models match.");
-        };
-        a.observe(filter,display);display.accept("");
+        List<SetupResults.Entry> rows=new ArrayList<>();
+        for(JSONObject model:options){
+            String id=model.optString("id");
+            if(id.isEmpty())continue;
+            rows.add(new SetupResults.Entry(model.optString("name",id),id,"",()->{
+                dialog.dismiss();selectModel(model);
+            }));
+        }
+        SetupResults.draw(a,box,"Models",rows,true);
     }
     private void selectModel(JSONObject option){
         if(!active()||page!=Page.MODEL)return;
@@ -624,14 +929,41 @@ final class FirstRun {
         redraw(false);
         if("ollama".equals(provider)&&!"model".equals(option.optString("source"))&&!selected.optString("id").isEmpty())discover(selected.optString("id"));
     }
-    private void saveProfile(){
+    private void connectNow(){
+        if(selected==null||!busy.isEmpty())return;
+        JSONObject option=selected;
+        boolean local=localEndpoint(provider,url,option.optString("id"));
+        int current=epoch;
+        Runnable confirmed=()->{
+            if(!ready()||hidden||current!=epoch||page!=Page.MODEL||option!=selected)return;
+            saveProfile(true);
+        };
+        if(local)confirmed.run();
+        else a.confirm("Connect and check this model?",
+                "Save this connection in your office and send one short test. This can use your plan or API balance. " +
+                "No brief or files will be sent. If it works, use this model for new briefs and Director replies.",
+                "Save and test",confirmed);
+    }
+    private void saveProfile(boolean startNow){
         if(!validEndpoint())return;
+        if(replaceModelKey&&key().isEmpty()){message("Enter a new key first.");return;}
+        if(key().startsWith("abl_")&&(!"compatible".equals(provider)||!"https://api.refuseless.com/v1".equals(url))){
+            message("Choose Refuseless before saving this key.");return;
+        }
+        if(connection!=null&&!key().isEmpty()&&!automaticLookup()&&!connection.optString("id").startsWith("saved-")){
+            message("Check the address in Advanced before saving a key.");return;
+        }
         String id=selected==null?manualID:selected.optString("id");
         if(id.isEmpty()){message("Choose a model or enter its ID.");return;}
         int context=selected==null?0:selected.optInt("context");
         JSONObject saved=matchingProfile();
+        boolean local=localEndpoint(provider,url,id);
         if(saved!=null&&id.equals(saved.optString("model"))&&
-                ("auto".equals(effort)||effort.equals(saved.optString("effort")))){checkExisting(saved);return;}
+                ("auto".equals(effort)||effort.equals(saved.optString("effort")))){
+            checkExisting(saved);
+            if(startNow)startProfile(id,local);
+            return;
+        }
         String name=label.isEmpty()?(connectorName.isEmpty()?providerName(provider):connectorName)+" · "+id:label;
         String recordID="setup-"+UUID.randomUUID();
         JSONObject profile=json("id",recordID,"name",name,"provider",provider,"model",id,"baseURL",url,
@@ -645,8 +977,43 @@ final class FirstRun {
             action(request,"Saving connection…","Couldn’t verify the save. Check saved profiles before entering the key again.",reply->{
                 pendingProfile=reply.optString("id");
                 page=Page.CHECK;tested="";redraw(false);
+                if(startNow&&pendingProfile.equals(recordID))startProfile(id,local);
             });
         });
+    }
+    private void startProfile(String requested,boolean local){
+        if(!ready()||hidden||page!=Page.CHECK)return;
+        JSONObject current=a.find("profiles",pendingProfile);
+        if(current==null||!provider.equals(current.optString("provider"))||!requested.equals(current.optString("model"))||
+                current.optBoolean("local")!=local||(!local&&a.state.optBoolean("localOnly",true))){
+            message("Connection changed. Review the model before testing.");return;
+        }
+        if(current.optBoolean("ready")){activateProfile(current);return;}
+        action(json("action","test","model",pendingProfile),"Checking the connection…",
+                "The test didn’t pass. Check the key, model access and usage limits.",reply->{
+            JSONObject checked=a.find("profiles",pendingProfile);
+            if(checked==null||!checked.optBoolean("ready")||!requested.equals(checked.optString("model"))||
+                    local!=checked.optBoolean("local")){message("Review the connection before using it.");return;}
+            activateProfile(checked);
+        });
+    }
+    private void activateProfile(JSONObject profile){
+        String id=profile.optString("id");
+        if(!ready()||hidden||page!=Page.CHECK||!profile.optBoolean("ready")||!id.equals(pendingProfile))return;
+        withPolicy(profile.optBoolean("local"),()->action(json("action","defaultModel","model",id),
+                "Selecting your model…","Couldn’t set this model as your default.",reply->{
+            if(!id.equals(a.state.optString("defaultModel"))){message("The office default changed. Please try again.");return;}
+            JSONObject prior=a.find("profiles",a.model);
+            if(a.brief.trim().isEmpty()||prior==null||!prior.optBoolean("ready"))a.model=id;
+            send("Preparing Director…","Model connected. Check the Director settings before your first call.",
+                    c->api.call(c,"voice/settings",json("fast",id)),prefs->{
+                if(!id.equals(prefs.optString("fast"))){message("This office couldn’t select the speaking model.");return;}
+                if(!prefs().contains(preferenceKey()+".host"))
+                    prefs().edit().putString(preferenceKey()+".voice",chosenDeviceVoice)
+                            .putBoolean(preferenceKey()+".host",false).apply();
+                exit(true);
+            });
+        }));
     }
     private void check(LinearLayout panel){
         JSONObject p=a.find("profiles",pendingProfile);
@@ -657,7 +1024,8 @@ final class FirstRun {
         if(!tested.isEmpty())a.text(panel,tested,14,a.ok);
         if(p.optBoolean("ready")){
             hint(panel,"Reasoning · "+("default".equals(result)?"Provider default":effortLabel(p.optString("provider"),levels(selected),result)));
-            button(panel,"Use for new briefs",true,()->{
+            button(panel,"Use now",true,()->activateProfile(p));
+            button(panel,"Use for new briefs",false,()->{
                 String id=p.optString("id");
                 withPolicy(p.optBoolean("local"),()->action(json("action","defaultModel","model",id),
                         "Saving default…","Couldn’t set this profile as the default. Test it again.",reply->{
@@ -687,7 +1055,7 @@ final class FirstRun {
 
     private void voices(String profile){
         cancelRequests();clearDraft();initial=false;error="";page=Page.VOICE;
-        fast=profile;chosenDeviceVoice=localVoice();
+        fast=profile;if(chosenDeviceVoice.isEmpty())chosenDeviceVoice=localVoice();
         if(!loadingVoice&&!previewReady)deviceVoices(true);
         if(!a.owner()){redraw(false);return;}
         redraw(false);loadSpeech();
@@ -707,6 +1075,7 @@ final class FirstRun {
                     if(provider!=null&&provider.optBoolean("ready")&&provider.optBoolean("tts")){
                         pickVoiceProvider(provider);
                         chosenVoice=json("id",voice,"name",voice.substring(colon+1));
+                        for(JSONObject row:voices)if(voice.equals(row.optString("id"))){chosenVoice=row;break;}
                     }
                 }
             }
@@ -751,31 +1120,125 @@ final class FirstRun {
         a.label(panel,"Voices · "+entries.size());
         SetupResults.draw(a,panel,"Voices",entries,busy.isEmpty());
     }
-    private void keyControls(LinearLayout panel,JSONObject source){
+    private boolean keyControls(LinearLayout panel,JSONObject source){
         boolean configured=source.optBoolean("configured");
         if(configured&&!replaceVoiceKey){
             button(panel,"Change voice key",false,()->{replaceVoiceKey=true;redraw(true);});
-            return;
+            return false;
         }
         String id=source.optString("id");
         serviceShortcut(panel,item(inventory,"voices",id));
-        hint(panel,"Voice API access is separate from ChatGPT. This key stays with your office.");
+        hint(panel,"Paste your "+source.optString("name")+" key to see voices and versions. You choose when to save.");
         keyField(panel,configured?"Replace API key":"Voice API key");
-        credential.setEnabled(busy.isEmpty());
-        button(panel,configured?"Update voice key":"Save voice key",false,()->{
-            if(key().isEmpty()){message("Enter a voice API key.");return;}
+        button(panel,"Find voices",false,()->{
+            if(key().isEmpty()){lookup.show("Paste a voice key first.",true);return;}
+            readKey(true);
+        });
+        LinearLayout choices=lookup.results(panel);
+        if(voiceCatalog==null||voices.isEmpty()||chosenVoice==null||libraryOnly)return true;
+        List<JSONObject> models=voiceModels(voiceCatalog);
+        if(!models.isEmpty())choice(choices,"Voice model · "+voiceModel,
+                ()->a.choose("Voice model",models,m->{voiceModel=m.optString("id");redraw(true);}));
+        choice(choices,"Voice · "+chosenVoice.optString("name"),this::chooseVoice);
+        if(!cursor.isEmpty())button(choices,"More voices",false,()->lookup.approved(false,()->voiceCatalog(true)));
+        hint(choices,"You’ll approve each hosted voice turn before it’s sent. Usage charges may apply.");
+        button(choices,"Connect & use this voice",true,()->{
             Runnable save=()->{
-                JSONObject request=json("provider",id,"key",key());clearSecret();
-                send("Saving voice key…","Couldn’t save the key. Check the office credential store.",
-                    c->api.call(c,"voice/key",request),prefs->{
-                        speech=prefs;replaceVoiceKey=false;cursor="";query="";
-                        if(chosenVoice!=null)libraryOnly=true;
-                        refreshVoicesWhenReady();
-                    });
+                if(!keyActive()||!id.equals(voiceProvider)||voiceCatalog==null||chosenVoice==null||libraryOnly)return;
+                withPolicy(false,()->{
+                    if(!keyActive()||voiceCatalog==null)return;
+                    JSONObject request=json("provider",id,"key",key());
+                    clearSecret();
+                    send("Saving voice…","Couldn’t save this key. Paste it again to retry.",
+                        c->api.call(c,"voice/key",request),prefs->{
+                            speech=prefs;replaceVoiceKey=false;cursor="";query="";voiceCatalog=null;
+                            JSONObject current=item(speech,"providers",id);
+                            if(current==null||!current.optBoolean("configured")||!current.optBoolean("ready")){
+                                message("The service isn’t ready. Check your key and connection.");return;
+                            }
+                            finish();
+                        });
+                });
             };
-            if(configured)a.confirm("Replace this voice key?","The office will use the new key for all "+source.optString("name")+" requests.","Replace",save);
+            if(configured)a.confirm("Replace this voice key?","Future "+source.optString("name")+" requests from this office will use the new key.","Replace",save);
             else save.run();
         });
+        return true;
+    }
+    private void voiceCatalog(boolean append){
+        if(!keyActive())return;
+        String id=voiceProvider,from=append?cursor:"";
+        JSONObject request=json("provider",id,"key",key(),"cursor",from.isEmpty()?null:from);
+        lookup.fetch("Finding voices…","Couldn’t load voices. Check your key and access to this library.",
+                c->readVoicePages(c,request),result->{
+            if(!id.equals(result.optString("provider",id))){
+                lookup.show("The voice service changed. Please try again.",true);return;
+            }
+            List<JSONObject> rows=new ArrayList<>();
+            for(JSONObject v:items(result,"voices")){
+                String value=v.optString("id");
+                if(!value.startsWith(id+":")||value.length()<=id.length()+1||
+                        !id.equals(v.optString("provider",id)))continue;
+                rows.add(v);
+            }
+            if(rows.isEmpty()){lookup.show(append?"No more voices found.":"No voices found for this account. Check voice access.",true);return;}
+            String desired=chosenVoice==null?"":chosenVoice.optString("id");
+            if(!append)voices.clear();
+            if(!append||!voiceModels(result).isEmpty())voiceCatalog=result;
+            List<JSONObject> models=voiceModels(voiceCatalog);
+            if(!contains(models,voiceModel))voiceModel=models.isEmpty()?"":models.get(0).optString("id");
+            java.util.Set<String> names=new java.util.HashSet<>();
+            for(JSONObject v:voices)names.add(v.optString("id"));
+            for(JSONObject v:rows)if(names.add(v.optString("id")))voices.add(v);
+            chosenVoice=voices.get(0);
+            for(JSONObject v:voices)if(desired.equals(v.optString("id"))){chosenVoice=v;break;}
+            libraryOnly=false;
+            cursor=result.optString("next");
+            if(from.equals(cursor))cursor="";
+            String message=voices.size()+(voices.size()==1?" voice":" voices")+(cursor.isEmpty()?"":" so far");
+            String note="openai".equals(id)?". Standard choices, key untested.":". Nothing saved yet.";
+            if(result.optBoolean("knownModels"))note+=" Enable Models read in ElevenLabs to check the latest versions.";
+            lookup.show(message+note,false);
+            redraw(true);
+        });
+    }
+    private JSONObject readVoicePages(OfficeClient office,JSONObject request)throws Exception{
+        String id=request.getString("provider");
+        java.util.Set<String> cursors=new java.util.HashSet<>(),seen=new java.util.HashSet<>();
+        JSONArray all=new JSONArray();
+        JSONObject combined=json("voices",all,"provider",id);
+        String next=request.optString("cursor");
+        // Bound the network walk. Keep the next cursor available for very large libraries.
+        for(int page=0;page<12;page++){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+            if(!cursors.add(next)){next="";break;}
+            JSONObject response=api.call(office,"voice/catalog",request);
+            if(!id.equals(response.optString("provider",id)))throw new java.io.IOException();
+            if(!combined.has("models")&&response.optJSONArray("models")!=null)combined.put("models",response.getJSONArray("models"));
+            if(response.optString("detail").contains("Models read"))combined.put("knownModels",true);
+            for(JSONObject v:items(response,"voices")){
+                String voice=v.optString("id");
+                if(voice.startsWith(id+":")&&id.equals(v.optString("provider",id))&&seen.add(voice))all.put(v);
+            }
+            next=response.optString("next");
+            if(next.isEmpty()||cursors.contains(next)){next="";break;}
+            request.put("cursor",next);
+        }
+        return combined.put("next",next);
+    }
+    private void chooseVoice(){
+        if(voices.size()<24){
+            a.choose("Voice",voices,v->{a.voice.silence();chosenVoice=v;libraryOnly=false;redraw(true);});
+            return;
+        }
+        LinearLayout box=a.vertical();
+        AlertDialog dialog=a.dialog("Choose a voice",box);
+        List<SetupResults.Entry> rows=new ArrayList<>();
+        for(JSONObject v:voices)rows.add(new SetupResults.Entry(v.optString("name",v.optString("id")),
+            v.optString("language")+"  "+v.optString("description"),v.optString("id"),()->{
+                dialog.dismiss();a.voice.silence();chosenVoice=v;libraryOnly=false;redraw(true);
+            }));
+        SetupResults.draw(a,box,"Voices",rows,true);
     }
     private void refreshVoicesWhenReady(){
         JSONObject source=item(speech,"providers",voiceProvider);
@@ -797,18 +1260,32 @@ final class FirstRun {
                     hint(panel,"You’ll review each turn before it leaves this device. Choose local models for hands-free use.");
             }else hint(panel,"Test a model to enable Director replies.");
             a.divider(panel);
-            voiceResults(panel);
             JSONObject selected=item(speech,"providers",voiceProvider);
             String name=selected==null?"Android offline":selected.optString("name");
+            if("local".equals(voiceProvider)&&a.deviceOffice)name="Agency on this device";
             choice(panel,"Playback · "+name,()->{
                 List<JSONObject> sources=new ArrayList<>();
                 sources.add(json("id",DEVICE,"name","Android offline"));
-                for(JSONObject p:items(speech,"providers"))if(p.optBoolean("tts")&&
-                        (!a.deviceOffice||!"local".equals(p.optString("id"))||p.optBoolean("ready")))sources.add(p);
-                a.choose("Playback",sources,p->{pickVoiceProvider(p);redraw(true);});
+                for(JSONObject p:items(speech,"providers")){
+                    if(!p.optBoolean("tts"))continue;
+                    if("local".equals(p.optString("id"))&&a.deviceOffice){
+                        if(p.optBoolean("ready"))sources.add(json("id","local","name","Agency on this device"));
+                    }else sources.add(p);
+                }
+                a.choose("Playback",sources,p->{
+                    String id=p.optString("id");
+                    JSONObject provider=DEVICE.equals(id)?p:item(speech,"providers",id);
+                    if(provider==null)return;
+                    pickVoiceProvider(provider);redraw(true);
+                    if("local".equals(id)&&voices.isEmpty()&&provider.optBoolean("ready"))lookup(false);
+                });
             });
         }else if(busy.isEmpty())button(panel,"Reload voice services",false,this::loadSpeech);
-        if(DEVICE.equals(voiceProvider)){deviceVoice(panel);return;}
+        if(DEVICE.equals(voiceProvider)){
+            deviceVoice(panel);
+            if(a.owner())voiceResults(panel);
+            return;
+        }
         JSONObject source=item(speech,"providers",voiceProvider);
         if(source==null){hint(panel,"This service is no longer available.");return;}
         if(chosenVoice!=null&&libraryOnly)
@@ -822,7 +1299,7 @@ final class FirstRun {
         if(!abilities.isEmpty())hint(panel,String.join(" · ",abilities));
         String provider=voiceProvider;
         if(!provider.equals("local")){
-            keyControls(panel,source);
+            if(keyControls(panel,source))return;
             if(a.state.optBoolean("localOnly",true)||speech.optBoolean("localOnly")){
                 button(panel,"Allow hosted voice",false,()->withPolicy(false,this::loadVoiceStatus));
                 return;
@@ -834,14 +1311,16 @@ final class FirstRun {
             return;
         }
         List<JSONObject> supported=voiceModels(source);
-        if(!supported.isEmpty())choice(panel,"Voice model · "+voiceModel,()->
+        if(!supported.isEmpty()&&(!"local".equals(provider)||supported.size()>1))choice(panel,"Voice model · "+voiceModel,()->
                 a.choose("Voice model",supported,m->{voiceModel=m.optString("id");redraw(true);}));
-        EditText search=a.edit(panel,"Search voices",query,false);search.setTag("setup-voice-query");
-        search.setEnabled(busy.isEmpty());
-        a.observe(search,s->{if(!query.equals(s.trim())){query=s.trim();cursor="";}});
-        button(panel,"Find voices",false,()->lookup(false));
+        if(!"local".equals(provider)||voices.size()>12||voices.isEmpty()){
+            EditText search=a.edit(panel,"Search voices",query,false);search.setTag("setup-voice-query");
+            search.setEnabled(busy.isEmpty());
+            a.observe(search,s->{if(!query.equals(s.trim())){query=s.trim();cursor="";}});
+            button(panel,"Find voices",false,()->lookup(false));
+        }
         if(!voices.isEmpty())choice(panel,chosenVoice==null?"Choose a voice":"Voice · "+chosenVoice.optString("name"),
-                ()->a.choose("Voice",voices,v->{a.voice.silence();chosenVoice=v;libraryOnly=false;redraw(true);}));
+                this::chooseVoice);
         if(!cursor.isEmpty())button(panel,"More voices",false,()->lookup(true));
         if(chosenVoice!=null&&!libraryOnly){
             if(voices.isEmpty())hint(panel,"Current voice · "+chosenVoice.optString("name"));
@@ -863,7 +1342,7 @@ final class FirstRun {
     }
     private void pickVoiceProvider(JSONObject provider){
         clearSecret();if(preview!=null)preview.stop();a.voice.silence();
-        voiceProvider=provider.optString("id");chosenVoice=null;voices.clear();query="";cursor="";error="";
+        voiceProvider=provider.optString("id");voiceCatalog=null;chosenVoice=null;voices.clear();query="";cursor="";error="";
         libraryOnly=false;replaceVoiceKey=false;
         JSONObject group=item(inventory,"voices",voiceProvider);
         if(group!=null&&!"library".equals(group.optString("source"))&&provider.optBoolean("ready"))
@@ -873,6 +1352,7 @@ final class FirstRun {
         voiceModel=options==null?"":options.optString("model");
         List<JSONObject> models=voiceModels(provider);
         if(!contains(models,voiceModel))voiceModel=models.isEmpty()?"":models.get(0).optString("id");
+        if(!voices.isEmpty()&&provider.optBoolean("ready"))chosenVoice=voices.get(0);
     }
     private void lookup(boolean append){
         String id=voiceProvider;
@@ -907,7 +1387,10 @@ final class FirstRun {
         boolean local="local".equals(voiceProvider),sample=chosenVoice.optBoolean("preview")&&!local;
         JSONObject body=json("voice",chosenVoice.optString("id"),"text",SAMPLE,"preview",sample,"options",speechOptions());
         Runnable preview=()->send("Preparing a sample…","Couldn’t play this voice. Refresh the list or check your key.",
-            c->api.preview(c,body),sound->{redraw(true);if(!hidden)a.voice.play(sound);});
+            c->api.preview(c,body),sound->{
+                if(sound==null||sound.length==0){message("No preview audio was returned.");return;}
+                redraw(true);if(!hidden)a.voice.play(sound);
+            });
         withPolicy(local,()->{
             if(local||sample)preview.run();
             else a.confirm("Generate a voice sample?","This uses your voice API balance to speak a short sample. No conversation will be sent.","Generate sample",preview);
@@ -915,11 +1398,14 @@ final class FirstRun {
     }
     private void deviceVoice(LinearLayout panel){
         if(!a.owner())voiceResults(panel);
-        hint(panel,"The phone button asks for microphone access when you use it.");
+        if(SetupChoices.omni(a)&&!canDictate())hint(panel,"Liquid can listen in English on this device.");
+        else dictationStatus(panel,true);
+        if(canDictate())hint(panel,"The phone button asks for microphone access on your first call.");
         if(installed.isEmpty()){
             if(loadingVoice)hint(panel,"Checking installed voices…");
             else if(!offlineIssue.isEmpty())hint(panel,offlineIssue);
             button(panel,"Find offline voices",false,()->deviceVoices(false)).setEnabled(!loadingVoice&&busy.isEmpty());
+            if(!loadingVoice)androidVoiceAction(panel);
         }else{
             List<JSONObject> choices=new ArrayList<>();
             String name="";
@@ -928,8 +1414,8 @@ final class FirstRun {
                 if(v.getName().equals(chosenDeviceVoice))name=title;
                 choices.add(json("id",v.getName(),"name",title));
             }
-            choice(panel,"Voice · "+name,()->a.choose("Offline voice",choices,v->{chosenDeviceVoice=v.optString("id");redraw(true);}));
-            button(panel,"Preview voice",false,()->{
+            choice(panel,name.isEmpty()?"Choose an offline voice":"Voice · "+name,()->a.choose("Offline voice",choices,v->{chosenDeviceVoice=v.optString("id");redraw(true);}));
+            if(!chosenDeviceVoice.isEmpty())button(panel,"Preview voice",false,()->{
                 for(Voice v:installed)if(chosenDeviceVoice.equals(v.getName())&&preview!=null&&previewReady){
                     a.feedback.quiet();
                     if(preview.setVoice(v)!=TextToSpeech.SUCCESS||preview.speak(SAMPLE,TextToSpeech.QUEUE_FLUSH,null,"agency-preview")==TextToSpeech.ERROR)
@@ -941,37 +1427,49 @@ final class FirstRun {
         button(panel,"Save and open Agency",true,this::finish);
     }
     private void deviceVoices(boolean automatic){
-        stopPreview();offlineIssue="";
+        stopPreview();offlineIssue="";voiceChecked=false;
+        installer=api.voiceInstaller(a);
+        if(!api.hasVoiceEngine(a)){
+            voiceChecked=true;offlineIssue="Android doesn’t have a speech engine installed.";
+            if(!automatic)redraw(true);
+            return;
+        }
         loadingVoice=true;if(!automatic)redraw(true);
         long version=++audioGeneration;
+        a.ui.postDelayed(voiceTimeout,2500);
         try{
             preview=new TextToSpeech(a,status->a.ui.post(()->{
                 if(version!=audioGeneration||hidden||!ready()||preview==null)return;
-                loadingVoice=false;
+                a.ui.removeCallbacks(voiceTimeout);
+                loadingVoice=false;voiceChecked=true;
                 try{
                     if(status==TextToSpeech.SUCCESS&&preview.getVoices()!=null){
-                        for(Voice v:preview.getVoices())if(!v.isNetworkConnectionRequired()&&
-                            !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))installed.add(v);
+                        installed=SetupChoices.offlineVoices(preview.getVoices(),Locale.getDefault());
                     }
                 }catch(RuntimeException unavailable){installed.clear();}
                 if(installed.isEmpty()){
                     offlineIssue="No offline voice found. Check Android text-to-speech settings or use text.";
-                    if(page==Page.VOICE&&DEVICE.equals(voiceProvider))redraw(true);
+                    if(page==Page.ACCOUNT||page==Page.VOICE&&DEVICE.equals(voiceProvider))redraw(true);
                     return;
                 }
-                Locale locale=Locale.getDefault();
-                installed.sort(Comparator.comparing((Voice v)->!v.getLocale().getLanguage().equals(locale.getLanguage()))
-                        .thenComparing(v->v.getLocale().getDisplayName()).thenComparing(Voice::getName));
-                if(installed.stream().noneMatch(v->v.getName().equals(chosenDeviceVoice)))chosenDeviceVoice=installed.get(0).getName();
+                Voice choice=SetupChoices.preferredVoice(installed,chosenDeviceVoice,Locale.getDefault());
+                chosenDeviceVoice=choice==null?"":choice.getName();
                 previewReady=true;
                 if(page==Page.ACCOUNT||page==Page.VOICE&&DEVICE.equals(voiceProvider))redraw(true);
             }));
         }catch(RuntimeException unavailable){
-            loadingVoice=false;offlineIssue="Android voice playback is unavailable.";
+            a.ui.removeCallbacks(voiceTimeout);loadingVoice=false;voiceChecked=true;offlineIssue="Android voice playback is unavailable.";
             if(!automatic)redraw(true);
         }
     }
+    private void voiceTimedOut(){
+        if(!loadingVoice)return;
+        stopPreview();voiceChecked=true;
+        offlineIssue="Android couldn’t find an offline voice. You can still use text.";
+        if(ready()&&(page==Page.ACCOUNT||page==Page.VOICE&&DEVICE.equals(voiceProvider)))redraw(true);
+    }
     private void stopPreview(){
+        a.ui.removeCallbacks(voiceTimeout);
         audioGeneration++;
         if(preview!=null){preview.stop();preview.shutdown();preview=null;}
         installed.clear();loadingVoice=false;previewReady=false;
@@ -981,7 +1479,12 @@ final class FirstRun {
         boolean office=!DEVICE.equals(voiceProvider)&&a.owner();
         Runnable saveDevice=()->{
             prefs().edit().putString(preferenceKey()+".voice",chosenDeviceVoice).putBoolean(preferenceKey()+".host",office).apply();
-            stopPreview();a.voice.silence();exit(true);
+            stopPreview();a.voice.silence();
+            if(a.owner()&&a.models().stream().noneMatch(p->p.optBoolean("ready"))){
+                voiceChosen=true;toAccount();
+                return;
+            }
+            exit(true);
         };
         if(!a.owner()||speech==null){saveDevice.run();return;}
         JSONObject answer=a.find("profiles",fast);

@@ -238,7 +238,7 @@ struct RoomPage: View {
             .sheet(isPresented:$showingPeople) { RoomPeople(id:id).editorSheet() }
             .sheet(isPresented:$transfer) { HandoffSheet(room:room,initial:message).editorSheet() }
             .sheet(isPresented:$schedule) {
-                ScheduleEditor(initial:WakeSchedule(preset:team,room:id,brief:message,zone:TimeZone.current.identifier,model:"local")).editorSheet()
+                ScheduleEditor(initial:WakeSchedule(preset:team,room:id,brief:message,zone:TimeZone.current.identifier,model:studio.preferredModel)).editorSheet()
             }
             .confirmationDialog("Send this assignment?",isPresented:$confirmDelegate) {
                 Button("Assign") { dispatch() }

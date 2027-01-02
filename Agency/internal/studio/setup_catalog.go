@@ -83,7 +83,7 @@ func (o *Office) setupCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	list, err := catalog(ctx, p, key, input.Model)
+	list, err := o.modelCatalog(ctx, p, key, input.Model)
 	if _, ok := o.authorize(bearer(r), false); !ok {
 		fail(w, 401, denied.Error())
 		return
@@ -224,18 +224,19 @@ func cleanChoice(item modelChoice) modelChoice {
 }
 
 type providerModel struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Display    string   `json:"display_name"`
-	Label      string   `json:"displayName"`
-	Context    int      `json:"context_length"`
-	Window     int      `json:"context_window"`
-	Input      int      `json:"inputTokenLimit"`
-	Methods    []string `json:"supportedGenerationMethods"`
-	Levels     []any    `json:"supported_reasoning_levels"`
-	Alternate  []any    `json:"reasoning_efforts"`
-	Default    string   `json:"default_reasoning_level"`
-	Parameters []string `json:"supported_parameters"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Display         string   `json:"display_name"`
+	Label           string   `json:"displayName"`
+	Context         int      `json:"context_length"`
+	Window          int      `json:"context_window"`
+	Input           int      `json:"inputTokenLimit"`
+	Methods         []string `json:"supportedGenerationMethods"`
+	Levels          []any    `json:"supported_reasoning_levels"`
+	Alternate       []any    `json:"reasoning_efforts"`
+	Default         string   `json:"default_reasoning_level"`
+	ReportedDefault string   `json:"reasoning_default"`
+	Parameters      []string `json:"supported_parameters"`
 }
 
 func (m providerModel) choice(provider string) modelChoice {
@@ -251,7 +252,7 @@ func (m providerModel) choice(provider string) modelChoice {
 	}
 	if values != nil {
 		item.Efforts = supportedLevels(values)
-		item.Default = m.Default
+		item.Default = first(m.Default, m.ReportedDefault)
 		item.Source = "provider"
 	} else if provider == "openrouter" && slices.Contains(m.Parameters, "reasoning") {
 		item.Efforts = []string{"none", "minimal", "low", "medium", "high", "xhigh"}
@@ -307,6 +308,16 @@ func ollamaChoice(ctx context.Context, p Profile, key string, choice modelChoice
 	}
 	return cleanChoice(choice), nil
 }
+func (o *Office) modelCatalog(ctx context.Context, p Profile, key, selected string) ([]modelChoice, error) {
+	if p.Provider == "codex" && o.hasChatRegistration() {
+		if !o.account().ready() {
+			return nil, catalogProblem("Reconnect the ChatGPT account linked to this office.")
+		}
+		return o.chatCatalog(ctx, selected)
+	}
+	return catalog(ctx, p, key, selected)
+}
+
 func catalog(ctx context.Context, p Profile, key, selected string) ([]modelChoice, error) {
 	out := []modelChoice{}
 	if p.Provider == "codex" {
@@ -345,6 +356,9 @@ func catalog(ctx context.Context, p Profile, key, selected string) ([]modelChoic
 	seen := map[string]bool{}
 	for _, model := range append(wire.Data, wire.Models...) {
 		item := model.choice(p.Provider)
+		if key != "" && (strings.Contains(item.ID, key) || strings.Contains(item.Name, key)) {
+			return nil, catalogProblem("The provider returned an invalid catalog.")
+		}
 		if item.ID == "" || seen[item.ID] || len(item.ID) > 512 || strings.HasPrefix(item.ID, "-") || strings.ContainsAny(item.ID, "\r\n\x00") || selected != "" && selected != item.ID {
 			continue
 		}

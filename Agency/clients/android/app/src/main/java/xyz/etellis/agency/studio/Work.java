@@ -31,7 +31,7 @@ final class Work {
     private final Map<String,String> notes=new HashMap<>();
     private final Map<String,String> selectedRoles=new HashMap<>();
     private String roomDraft="", draftRoom="", cursorRun="", eventID="";
-    private boolean time, playing;
+    private boolean time, playing,showProcess;
     private Runnable step;
 
     Work(MainActivity activity){a=activity;}
@@ -115,7 +115,7 @@ final class Work {
     void run(String id){
         JSONObject job=a.find("jobs",id);
         if(job==null){missing();return;}
-        if(!cursorRun.equals(id)){cursorRun=id;eventID="";}
+        if(!cursorRun.equals(id)){cursorRun=id;eventID="";showProcess=false;}
         JSONObject team=snapshots.get(id);
         if(team==null){
             team=a.find("presets",job.optString("preset"));
@@ -126,25 +126,40 @@ final class Work {
         }
         String status=job.optString("status");
         boolean terminal=status.matches("done|failed|cancelled");
+        boolean solo=solo(team);
+        String result=job.optString("result");
+        boolean answered=solo&&"done".equals(status)&&!result.trim().isEmpty();
+        List<JSONObject> stream=events(id);
         String statusLabel=status.equals("done")?"Run complete":"Run "+status;
-        a.label(a.column,statusLabel+" · "+job.optInt("progress")+"% · Revision "+job.optInt("revision"));
+        a.label(a.column,solo?a.name("profiles",job.optString("model"))+"  ·  "+a.state.optString("host"):
+                statusLabel+" · "+job.optInt("progress")+"% · Revision "+job.optInt("revision"));
         a.title(job.optString("title"));
-        a.text(a.column,a.name("profiles",job.optString("model"))+"  ·  "+a.state.optString("host"),14,a.muted);
+        if(answered)answer(job,result);
+        else if(solo&&!terminal)progress(job,stream);
+        else a.text(a.column,a.name("profiles",job.optString("model"))+"  ·  "+a.state.optString("host"),14,a.muted);
         LinearLayout controls=a.row(a.column);
         if(a.compactText())controls.setOrientation(LinearLayout.VERTICAL);
         if(status.equals("running")||status.equals("queued"))a.button(controls,"Pause",false,()->control(job,"pause"));
         if(status.equals("paused"))a.button(controls,"Resume",false,()->control(job,"resume"));
         if(status.equals("failed")||status.equals("cancelled"))a.button(controls,"Retry",false,()->control(job,"retry"));
-        a.button(controls,"Director",false,()->a.voice.open(job.optString("room"),id,""));
+        if(!answered)a.button(controls,"Director",false,()->a.voice.open(job.optString("room"),id,""));
         a.button(controls,"Actions",false,()->runActions(job,terminal));
+        if(!answered)a.repeats.draw(a.column,job);
         for(JSONObject d:items(a.state,"decisions")) if(id.equals(d.optString("job"))&&"pending".equals(d.optString("status"))) decision(d,false);
-        List<JSONObject> stream=events(id);
-        LinearLayout detail=a.wide()?a.split(.43f):a.column;
+        if(solo){
+            if(!answered&&!result.isEmpty()){a.heading(a.column,"Result");a.text(a.column,result,16,a.ink);}
+            a.button(a.column,showProcess?"Hide details":"How it happened",false,()->{
+                showProcess=!showProcess;if(!showProcess)stop();a.redraw();
+            }).setCompoundDrawablesRelative(a.glyph("time",a.relay,17),null,a.glyph("down",a.muted,17),null);
+            if(!showProcess)return;
+            if(answered)stream=withoutRepeatedAnswer(stream,result);
+        }
+        LinearLayout detail=a.wide()&&!solo?a.split(.43f):a.column;
         if(team!=null){
             a.gap(detail,9);
             trace(detail,team,stream,true);
         }
-        if(!job.optString("result").isEmpty()){
+        if(!solo&&!job.optString("result").isEmpty()){
             a.heading(a.column,"Result");
             a.text(a.column,job.optString("result"),16,a.ink);
         }
@@ -162,6 +177,68 @@ final class Work {
             a.text(a.column,e.optString("text"),14,a.ink).setMaxLines(2);
         }
     }
+    static boolean solo(JSONObject team){
+        if(team==null||!"solo".equals(team.optString("kind")))return false;
+        List<JSONObject> roles=items(team,"roles");
+        return roles.size()==1&&items(roles.get(0),"partners").size()==1;
+    }
+
+    private void answer(JSONObject job,String text){
+        a.gap(a.column,12);
+        LinearLayout card=a.frosted(a.column);
+        TextView result=a.text(card,text,20,a.ink);
+        result.setTag("solo-answer");result.setLineSpacing(a.dp(3),1);result.setTextIsSelectable(true);
+        LinearLayout row=a.row(card);
+        a.button(row,"Copy",false,()->{
+            android.content.ClipboardManager clipboard=a.getSystemService(android.content.ClipboardManager.class);
+            if(clipboard==null){a.toast("Select the answer to copy it.");return;}
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Agency answer",text));
+            a.toast("Answer copied.");
+        });
+        a.button(row,"Share",false,()->{
+            android.content.Intent share=new android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,text);
+            try{a.startActivity(android.content.Intent.createChooser(share,"Share answer"));}
+            catch(android.content.ActivityNotFoundException unavailable){a.toast("No sharing app is available.");}
+        });
+        a.button(card,"Ask a follow-up",true,()->a.voice.open(job.optString("room"),job.optString("id"),""));
+        a.gap(a.column,10);
+        a.repeats.draw(a.column,job);
+    }
+
+    private void progress(JSONObject job,List<JSONObject> stream){
+        int percent=Math.min(100,Math.max(0,job.optInt("progress")));
+        String state=job.optString("status");
+        String status="running".equals(state)?"Working":readable(state);
+        a.gap(a.column,10);
+        LinearLayout card=a.frosted(a.column);
+        TextView label=a.text(card,status+" · "+percent+"%",17,a.ink);
+        label.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        android.widget.ProgressBar bar=new android.widget.ProgressBar(a.palette,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setTag("solo-progress");bar.setProgressTintList(android.content.res.ColorStateList.valueOf(a.relay));
+        bar.setIndeterminate(percent==0&&"running".equals(state));bar.setProgress(percent);
+        card.addView(bar,-1,a.dp(18));
+        if(!stream.isEmpty()){
+            JSONObject latest=stream.get(stream.size()-1);
+            String note=latest.optString("text");
+            if(!note.isEmpty()&&!note.equals(job.optString("brief")))a.text(card,note,15,a.muted).setMaxLines(3);
+        }
+    }
+
+    private static List<JSONObject> withoutRepeatedAnswer(List<JSONObject> source,String result){
+        List<JSONObject> rows=new ArrayList<>();
+        for(JSONObject event:source){
+            String text=event.optString("text");
+            if(("complete".equals(event.optString("kind"))||"artifact".equals(event.optString("kind")))&&
+                    (!text.isEmpty()&&(result.equals(text)||result.startsWith(text.replaceAll("…$",""))))){
+                try{event=new JSONObject(event.toString()).put("text","Answer shown above.");}
+                catch(org.json.JSONException ignored){}
+            }
+            rows.add(event);
+        }
+        return rows;
+    }
+
     private Button stageAction(LinearLayout controls,String name,boolean selected,Runnable press){
         Button b=a.button(controls,name,false,press);
         b.setTextSize(14);b.setTextColor(selected?0xff0c1e22:0xffe5edee);

@@ -66,6 +66,7 @@ public final class MainActivity extends Activity {
     final ArrayDeque<String> history = new ArrayDeque<>();
     String route="office", team="director", model="local", allowedRoom="", brief="";
     private Uri link;
+    private static final String PENDING_TEAM="agency.pending.team";
     private boolean visible, checking, pairing, writing;
     boolean online, dark, deviceOffice;
     private static final String THEME="agency.ui.theme";
@@ -87,6 +88,8 @@ public final class MainActivity extends Activity {
     private static final String NETWORK=Manifest.permission.ACCESS_LOCAL_NETWORK;
     private final Work work = new Work(this);
     private final Settings settings = new Settings(this);
+    private final FieldNotes notes = new FieldNotes(this);
+    RepeatWork repeats=new RepeatWork(this);
     FirstRun setup = new FirstRun(this);
     final OfficeLinks links = new OfficeLinks(this);
     final Director voice = new Director(this);
@@ -97,6 +100,7 @@ public final class MainActivity extends Activity {
     private Runnable unregisterBack;
     private EditText addressField,tokenField,pinField;
     private CheckBox keepField;
+    private boolean manualPairing;
     int accent, onAccent, rule, tint;
 
     @Override public void onCreate(Bundle saved){
@@ -124,7 +128,7 @@ public final class MainActivity extends Activity {
             adjustWidth();
         });
         if(saved!=null) route=saved.getString("route","office");
-        else link=getIntent().getData();
+        rememberLink(getIntent()==null?null:getIntent().getData());
         if("review".equals(getIntent().getStringExtra("show")))route="review";
         opening();
         pairing=true;
@@ -183,7 +187,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         if(modal!=null)modal.dismiss();
-        setup.reset();
+        notes.cancel();setup.reset();
         if(unregisterBack!=null)unregisterBack.run();
         ui.removeCallbacksAndMessages(null);io.shutdownNow();voice.destroy();
         super.onDestroy();
@@ -538,7 +542,7 @@ public final class MainActivity extends Activity {
             if(isDestroyed()||isFinishing()||client!=null)return;
             pairing=false;
             if(baseURL==null||token==null||baseURL.isEmpty()||token.isEmpty()){
-                pairForm("");return;
+                pairForm("The built-in office couldn’t start. Try again or use a device link.");return;
             }
             try{
                 if(!baseURL.matches("http://127[.]0[.]0[.]1:[0-9]{1,5}"))throw new IOException();
@@ -561,9 +565,23 @@ public final class MainActivity extends Activity {
         placeWindow(support);
         adjustWidth();
         LinearLayout form=frosted(column);
-        heading(form,"Connect your office");
-        text(form,"Pair with an existing office to use its models and ChatGPT login. You can also start on this device.",15,muted).setTextIsSelectable(false);
+        heading(form,"Open your office");
         if(!issue.isEmpty())text(form,issue,15,problem).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        if(deferred!=null){
+            button(form,"Allow local access",true,this::requestLAN);
+            button(form,"App permissions",false,this::appPermissions);
+            button(form,"Forget saved pairing",false,()->{deferred=null;disconnect("");});
+        }
+        button(form,"Use this device",deferred==null,this::startDeviceOffice);
+        button(form,"Paste device link",false,links::paste);
+        button(form,manualPairing?"Hide advanced options":"Advanced",false,()->{
+            manualPairing=!manualPairing;
+            if(!manualPairing&&tokenField!=null)tokenField.setText("");
+            pairForm(issue);
+        });
+        if(!manualPairing)return;
+        divider(form);
+        text(form,"Use the address and token supplied by an office you trust.",15,muted).setTextIsSelectable(false);
         addressField=edit(form,"Office address · https://",previous,false);
         addressField.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
         tokenField=secret(form,"Device token");tokenField.setText(secretValue);
@@ -580,17 +598,14 @@ public final class MainActivity extends Activity {
             } catch(Exception e){toast(e.getMessage());}
         });
         open.setCompoundDrawablesRelative(null,null,glyph("arrow",onAccent,20),null);
-        button(form,"Paste device link",false,links::paste);
-        button(form,"Use this device",false,this::startDeviceOffice);
         button(form,"How do I pair?",false,()->new AlertDialog.Builder(palette)
             .setTitle("Pair this device")
             .setMessage("From your host, open Settings and choose Devices. Grant this phone or tablet access to the rooms you need. Enter its HTTPS address, paste the issued token and check any private fingerprint with the owner. Remembered tokens are encrypted with Android Keystore.")
             .setPositiveButton("Got it",null).show());
-        if(deferred!=null){
-            button(form,"Allow local access",false,this::requestLAN);
-            button(form,"App permissions",false,this::appPermissions);
-            button(form,"Forget saved pairing",false,()->{deferred=null;disconnect("");});
-        }
+    }
+    void enterOfficeAddress(){
+        manualPairing=true;
+        disconnect("");
     }
     private boolean hasLAN(){
         return Build.VERSION.SDK_INT<37 || checkSelfPermission(NETWORK)==PackageManager.PERMISSION_GRANTED;
@@ -638,7 +653,7 @@ public final class MainActivity extends Activity {
         deferred=null;
         io.execute(()->{
             try{
-                boolean nearby=Build.VERSION.SDK_INT>=37&&LocalAccess.nearby(candidate.origin);
+                boolean nearby=!candidate.publicOnly&&Build.VERSION.SDK_INT>=37&&LocalAccess.nearby(candidate.origin);
                 if(nearby&&!hasLAN()){
                     ui.post(()->{if(!isDestroyed())needAccess(candidate,remember);});return;
                 }
@@ -650,15 +665,9 @@ public final class MainActivity extends Activity {
                 ui.post(()->{
                     if(isDestroyed())return;
                     pairing=false;client=candidate;me=device;nearbyClient=nearby;online=true;apply(snapshot,true);
-                    addressField=null;tokenField=null;pinField=null;keepField=null;
+                    addressField=null;tokenField=null;pinField=null;keepField=null;manualPairing=false;
                     if(!owner() && !items(state,"rooms").isEmpty())allowedRoom=items(state,"rooms").get(0).optString("id");
-                    if(link!=null && "agency".equals(link.getScheme()) && link.getLastPathSegment()!=null){
-                        String id=link.getLastPathSegment();
-                        if("team".equals(link.getHost())&&find("presets",id)!=null){team=id;route="office";}
-                        else if("room".equals(link.getHost())&&find("rooms",id)!=null)route="room/"+id;
-                        else if("run".equals(link.getHost())&&find("jobs",id)!=null)route="run/"+id;
-                        link=null;
-                    }
+                    applyIncomingLink(false);
                     if(!setup.offer())render(false);
                     scheduleRefresh();
                 });
@@ -676,7 +685,7 @@ public final class MainActivity extends Activity {
         connect(authorized,remember);
     }
     void disconnect(String why){
-        links.forget();
+        links.forget();notes.cancel();
         setup.reset();feedback.offline();feedback.quiet();voice.close();work.stop();pendingFile=null;ui.removeCallbacks(nextCheck);
         if(modal!=null)modal.dismiss();
         client=null;deferred=null;nearbyClient=false;restoreAttempt=false;deviceOffice=false;
@@ -789,6 +798,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent intent) {
         super.onActivityResult(request,result,intent);
+        if(request==FieldNotes.PICK){notes.result(result,intent);return;}
         if(request!=SAVE_DOCUMENT)return;
         byte[] bytes=pendingFile;pendingFile=null;
         if(result!=RESULT_OK||intent==null||intent.getData()==null||bytes==null)return;
@@ -874,7 +884,7 @@ public final class MainActivity extends Activity {
         word.setAccessibilityHeading(true);
         word.setSingleLine();flexible(word);
         if(setup.active()){
-            Button later=button(head,"Set up later",false,setup::skip);
+            Button later=button(head,setup.closeLabel(),false,setup::skip);
             later.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
         }else if(client!=null){
             TextView status=text(head,online?"Connected":"Offline",13,online?ok:problem);
@@ -1069,6 +1079,7 @@ public final class MainActivity extends Activity {
         chosen.setMaxLines(2);chosen.setEllipsize(android.text.TextUtils.TruncateAt.END);
         chosen.setCompoundDrawablesRelative(glyph("setup",muted,17),null,glyph("down",muted,16),null);
         chosen.setContentDescription("Reasoning model, "+chosen.getText()+". Change model.");
+        notes.draw(controls);
 
         LinearLayout rail=vertical();
         int width=dp(wide()?76:compactText()?66:60);
@@ -1169,6 +1180,43 @@ public final class MainActivity extends Activity {
     void alerts(boolean enable){
         getPreferences(MODE_PRIVATE).edit().putBoolean("notifications",enable).apply();
         if(enable&&Build.VERSION.SDK_INT>=33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY);
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        setIntent(intent);
+        rememberLink(intent==null?null:intent.getData());
+        if(client!=null){
+            applyIncomingLink(!setup.active());
+            if(!setup.active())render(false);
+        }
+    }
+    static String teamId(Uri incoming){
+        if(incoming==null||!"agency".equals(incoming.getScheme())||!"team".equals(incoming.getHost()))return "";
+        String id=incoming.getLastPathSegment();
+        return id!=null&&id.matches("[A-Za-z0-9._-]{1,64}")?id:"";
+    }
+    private void rememberLink(Uri incoming){
+        link=incoming;
+        String id=teamId(incoming);
+        if(!id.isEmpty())getPreferences(MODE_PRIVATE).edit().putString(PENDING_TEAM,id).apply();
+    }
+    void applyIncomingLink(boolean openOffice){
+        if(client==null)return;
+        String pending=teamId(link);
+        if(pending.isEmpty())pending=getPreferences(MODE_PRIVATE).getString(PENDING_TEAM,"");
+        if(!pending.isEmpty()&&find("presets",pending)!=null){
+            team=pending;route="office";
+            getPreferences(MODE_PRIVATE).edit().remove(PENDING_TEAM).apply();
+            link=null;
+            if(openOffice)show("office");
+            return;
+        }
+        if(link!=null&&"agency".equals(link.getScheme())&&link.getLastPathSegment()!=null){
+            String id=link.getLastPathSegment();
+            if("room".equals(link.getHost())&&find("rooms",id)!=null)route="room/"+id;
+            else if("run".equals(link.getHost())&&find("jobs",id)!=null)route="run/"+id;
+            link=null;
+        }
     }
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
         super.onRequestPermissionsResult(code,names,results);

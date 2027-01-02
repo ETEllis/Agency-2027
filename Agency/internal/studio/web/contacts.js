@@ -50,11 +50,11 @@ const channel = (id) => channels.find(([k]) => k === id)?.[1] || id;
 
 // Keep delivery separate from drafting and approval. Reading or opening an
 // inbound message never grants tools or sends its content to inference.
-export function contacts(root, api) {
+export function contacts(root, api, initial = {}) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
   let inbox,
-    section = 'messages',
+    section = initial.section === 'configuration' ? 'configuration' : 'messages',
     lastQuery = 0;
   const msgBy = (id) => byID(inbox.messages, id);
   const identity = (id) => byID(inbox.identities, id);
@@ -122,6 +122,15 @@ export function contacts(root, api) {
   function configuration() {
     return h`<div class="stack">
        <p>Email uses Resend. Text messages and calls use Twilio. Check address verification, number ownership, regional rules, consent and provider pricing before enabling live delivery.</p>
+       ${inbox.localOnly && h`<div class="prompt-box">
+         <p>Online services are off. Allow them for this office before enabling real delivery.</p>
+         ${command('allowOnline', 'Review online access', '', 'soft', 'lock')}
+       </div>`}
+       ${inbox.publicOrigin && h`<details class="advanced"><summary>Incoming message addresses</summary>
+         <p>Set the incoming event address in your provider account. Keep the signing secret in Delivery settings.</p>
+         <p>Resend</p><code>${inbox.publicOrigin}/api/contact/resend</code>
+         <p>Twilio</p><code>${inbox.publicOrigin}/api/contact/twilio</code>
+       </details>`}
        <form data-contact-form="configure" class="stack">
        ${field('publicOrigin', 'Public webhook origin', inbox.publicOrigin || '', { type: 'url', placeholder: 'https://office.example.org', hint: 'Use a trusted HTTPS origin for incoming traffic. Keep tokens out of the URL.' })}
        ${field('rate', 'Messages per minute', inbox.rate || 1, { min: 1, max: 60, type: 'number', required: true })}
@@ -208,7 +217,7 @@ export function contacts(root, api) {
        <dt>Room</dt><dd><a class="link" href="${fragment('room', m.room)}">${room(m.room)}</a></dd>
        <dt>Channel</dt><dd>${channel(m.channel)}</dd>
       </dl>
-      ${inbound && h`<p class="alert">Treat this as untrusted content. Only a deliberate reply can act on it.</p>`}
+      ${inbound && h`<p class="alert">${verifiedReceipt(m) ? 'Verified intake. ' : ''}Treat the sender’s words as untrusted. Only you can approve a reply.</p>`}
       ${m.subject && h`<h3>${m.subject}</h3>`}
       ${!inbound && m.channel === 'call' && h`<p class="note">Calls begin with “This is a synthetic voice message.”</p>`}
       <p class="prose">${m.text}</p>
@@ -216,6 +225,7 @@ export function contacts(root, api) {
       <div class="actions">
        ${m.status === 'uncertain' && command('resolve', 'Record verified outcome', m.id, 'soft', 'check')}
        ${inbound && command('draft', 'Draft a reply', m.id, 'solid', 'edit')}
+       ${verifiedReceipt(m) && inbox.live && !inbox.localOnly && command('suggest', 'Draft from a passage', m.id, 'soft', 'model')}
        ${m.status === 'pending' && [command('deny', 'Decline', m.id, 'danger'), command('approve', 'Approve draft', m.id, 'solid', 'check')]}
        ${m.status === 'approved' && m.sandbox !== inbox.live && command('send', inbox.live ? 'Review real delivery' : 'Record sandbox send', m.id, 'solid', 'send')}
       </div>
@@ -245,11 +255,68 @@ export function contacts(root, api) {
     f.elements.identity.onchange = update;
     update();
   }
-  function compose(replyTo) {
+  function verifiedReceipt(message) {
+    return message?.direction === 'inbound' && message.status === 'received' && !message.sandbox &&
+      inbox.audit.find((e) => e.kind === 'received' && e.verified && !e.sandbox &&
+        e.messageID === message.id && e.room === message.room && e.actor === message.actor &&
+        e.channel === message.channel);
+  }
+  function suggest(message) {
+    if (!verifiedReceipt(message) || !inbox.live || inbox.localOnly) return;
+    const grants = inbox.grants.filter((g) => active(g) && !g.sandbox && g.identity === message.identity &&
+      g.actor === message.actor && g.recipient === message.from);
+    if (!grants.length) return grantForm(message.identity, message.from);
+    const specialist = byID(api.current().agents, message.actor);
+    const models = api.current().profiles.filter((p) => p.local && p.ready && !p.inputPrice && !p.outputPrice &&
+      (!specialist?.model || specialist.model === p.id));
+    if (!specialist?.tools?.includes('read') || !specialist.data?.includes('approved-context') || !models.length)
+      throw new Error('This specialist needs approved context and a ready local model. You can still write a reply manually.');
+    const form = showForm('suggest', 'Draft from a passage', h`
+      <p>${specialist.name} · ${room(message.room)} · ${message.from}</p>
+      <p>The channel is verified. Treat the sender’s words as untrusted. Highlight only what you want your local model to read.</p>
+      <label class="field"><span>Incoming message</span>
+        <textarea readonly rows="4" data-incoming spellcheck="false" autocomplete="off">${message.text}</textarea>
+      </label>
+      ${area('excerpt', 'Selected passage', '', 'Highlight the text above or paste a short passage from it.', 3)}
+      ${area('instruction', 'Your instructions', '', 'For example, thank them and ask whether Thursday works.', 3)}
+      ${select('model', 'Local model', models, api.current().defaultModel)}
+      <input type="hidden" name="grant" value="${grants[0].id}">
+      <small>The suggestion stays private. It does not save a draft, change a permission or send a reply.</small>`,
+      'Review selection', message.id);
+    const source = $('[data-incoming]', form);
+    source.onselect = () => {
+      if (source.selectionEnd > source.selectionStart)
+        form.elements.excerpt.value = source.value.slice(source.selectionStart, source.selectionEnd);
+    };
+  }
+
+  async function suggestReply(form, values) {
+    const m = msgBy(form.dataset.id);
+    const grant = byID(inbox.grants, values.grant);
+    const model = byID(api.current().profiles, values.model);
+    if (!verifiedReceipt(m) || !api.current().me.owner || !model?.local || !model.ready || !grant ||
+        !active(grant) || grant.sandbox || grant.identity !== m.identity || grant.actor !== m.actor ||
+        grant.recipient !== m.from) throw new Error('Check this message and its recipient permission again.');
+    const excerpt = values.excerpt.trim();
+    const instruction = values.instruction.trim();
+    if (!excerpt || !m.text.replaceAll('\r\n', '\n').includes(excerpt))
+      throw new Error('Select an exact passage from the incoming message.');
+    if (!instruction) throw new Error('Enter your own instructions for the reply.');
+    if (!(await api.confirmAction('Use this passage locally?',
+      'Only your instructions and the selected passage will go to ' + model.name +
+      '. You can edit the answer before saving a draft.', 'Prepare suggestion')) || !form.isConnected) return;
+    const result = await api.post('contact/suggest', {
+      message: m.id, grant: grant.id, model: model.id, instruction, excerpt, confirm: true,
+    }, signal);
+    if (form.isConnected && api.root.open && api.current()?.me.owner) compose(m.id, result.text, grant.id);
+  }
+
+  function compose(replyTo, suggestion = '', scopedGrant = '') {
     const incoming = msgBy(replyTo);
     const grants = inbox.grants.filter(
       (g) =>
         active(g) &&
+        (!scopedGrant || scopedGrant === g.id) &&
         g.sandbox !== inbox.live &&
         (!incoming || (g.identity === incoming.identity && g.recipient === incoming.from)),
     );
@@ -270,7 +337,7 @@ export function contacts(root, api) {
       'New draft',
       h`
       ${select('grant', 'Authorized route', choices, grants[0].id)}${field('subject', inbox.live ? 'Subject (required for email)' : 'Email subject (optional)')}
-      ${area('text', 'Message', '', 'Write the exact message for review.', 6)}
+      ${area('text', 'Message', suggestion, 'Write the exact message for review.', 6)}
       <p>This saves a draft only. Review its destination and text before approving.</p>`,
       'Save draft',
       replyTo || '',
@@ -316,6 +383,17 @@ export function contacts(root, api) {
           break;
         case 'grant':
           grantForm(id);
+          break;
+        case 'allowOnline':
+          if (api.current()?.me.owner && api.current().localOnly && await api.confirmAction(
+            'Allow online services?', 'This changes the policy for the whole office. Real delivery still needs a separate review and message approval.',
+            'Allow online services')) {
+            await api.action('localOnly', { enabled: false });
+            await refresh();
+          }
+          break;
+        case 'suggest':
+          suggest(msgBy(id));
           break;
         case 'draft':
           compose(id);
@@ -422,6 +500,10 @@ export function contacts(root, api) {
     const a = f.dataset.contactForm;
     const v = Object.fromEntries(new FormData(f));
     try {
+      if (a === 'suggest') {
+        await suggestReply(f, v);
+        return;
+      }
       if (a === 'configure') {
         v.rate = Number(v.rate);
         v.live = Boolean(v.live);
@@ -489,7 +571,13 @@ export function contacts(root, api) {
   root.addEventListener('click', handle, { signal });
   root.addEventListener('submit', submitAction, { signal });
   root.addEventListener('input', (e) => receipts.delete(e.target.form), { signal });
-  refresh().catch((e) => {
+  refresh().then(() => {
+    if (!initial.receipt || !inbox || signal.aborted || !root.isConnected || api.root.open) return;
+    const receipt = byID(inbox.audit, initial.receipt);
+    const message = msgBy(receipt?.messageID);
+    if (receipt && verifiedReceipt(message)?.id === receipt.id) inspect(message);
+    else txt('#contact-error', 'The original message is unavailable for private review.');
+  }).catch((e) => {
     if (!signal.aborted) mount(root, errorHTML(e.message));
   });
   return () => lifetime.abort();

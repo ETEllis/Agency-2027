@@ -5,14 +5,21 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <queries>
+        <package android:name="com.openai.chatgpt"/>
         <intent><action android:name="android.speech.RecognitionService"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+        <intent><action android:name="android.speech.tts.engine.INSTALL_TTS_DATA"/></intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https" android:host="play.google.com"/>
+        </intent>
     </queries>
     <application android:enableOnBackInvokedCallback="true"
                  android:allowBackup="false" android:icon="@drawable/agency_launcher" android:label="@string/app_name"
                  android:networkSecurityConfig="@xml/network_security_config"
                  android:supportsRtl="true" android:theme="@style/Agency" android:usesCleartextTraffic="false">
-        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
+                  android:windowSoftInputMode="adjustResize"
                   android:configChanges="orientation|screenSize|smallestScreenSize|uiMode|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

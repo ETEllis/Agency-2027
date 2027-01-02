@@ -22,44 +22,45 @@ struct PairOffice: View {
                     .foregroundStyle(ink.dark || (window != .observatory) ? Color.white : Color(hex: 0x101114))
                     .shadow(color: window != .observatory ? .black.opacity(0.4) : .clear, radius: 6)
                 VStack(alignment: .leading, spacing: 19) {
-                    Text("Connect to your office").font(.title2.weight(.semibold))
+                    Text("Open your office").font(.title2.weight(.semibold))
                     #if os(macOS)
                     if PackagedOffice.shared.available {
-                        Button("Open this Mac’s office", systemImage:"desktopcomputer") {
+                        Button("Work on this Mac", systemImage:"desktopcomputer") {
                             Task { await studio.openLocal() }
-                        }.buttonStyle(.glass).disabled(studio.openingLocal || studio.isValidating)
-                        Text("For another office, use its address and a token from Devices.")
-                            .foregroundStyle(ink.muted)
-                    } else {
-                        Text("Start the office on this Mac or use a device token from your host.").foregroundStyle(ink.muted)
-                        Text("agency studio serve").font(.body.monospaced()).textSelection(.enabled)
+                        }.buttonStyle(.glassProminent).disabled(studio.openingLocal || studio.isValidating)
                     }
                     #else
-                    Button("Open this device’s office", systemImage:"house") {
+                    Button("Work on this device", systemImage:"house") {
                         Task { await studio.openDeviceOffice() }
-                    }.buttonStyle(.glass).disabled(studio.openingLocal || studio.isValidating)
-                    Text("To connect another office, open Devices in its Settings. Enter the HTTPS address and the token it gives you.")
-                        .foregroundStyle(ink.muted)
+                    }.buttonStyle(.glassProminent).disabled(studio.openingLocal || studio.isValidating)
                     #endif
                     Button("Use an invitation",systemImage:"link") { links.receive() }.buttonStyle(.glass)
-                    credentials
-                    DisclosureGroup("Certificate fingerprint", isExpanded: $advanced) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("For a private certificate, verify the SHA-256 fingerprint on the host before pasting.")
+                    Text("To link a computer you already use, open Agency on it and choose Settings → Devices and access.")
+                        .foregroundStyle(ink.muted).font(.subheadline)
+                    DisclosureGroup("Advanced", isExpanded:$advanced) {
+                        VStack(alignment:.leading,spacing:12) {
+                            #if os(macOS)
+                            if !PackagedOffice.shared.available {
+                                Text("To run an office in Terminal on this Mac, start the service first.").font(.subheadline)
+                                Text("agency studio serve").font(.body.monospaced()).textSelection(.enabled)
+                            }
+                            #endif
+                            credentials
+                            Text("For a private certificate, verify the SHA-256 fingerprint with the other computer before pairing.")
                                 .font(.footnote).foregroundStyle(ink.muted)
-                            TextField("SHA-256 · optional", text: $pin).rawInput()
-                        }.padding(.top, 6)
+                            TextField("SHA-256 · optional", text:$pin).rawInput()
+                            Toggle("Remember in Keychain", isOn:$remember).toggleStyle(.switch)
+                            Button {
+                                Task { await connect() }
+                            } label: {
+                                Text(studio.isValidating ? "Connecting…" : "Connect")
+                                    .font(.headline).frame(maxWidth:.infinity).padding(.vertical,5)
+                            }
+                            .buttonStyle(.glassProminent).tint(StudioInk.enamel)
+                            .keyboardShortcut(.defaultAction)
+                            .disabled(studio.isValidating || address.trimmed.isEmpty || token.trimmed.isEmpty)
+                        }.padding(.top,6)
                     }
-                    Toggle("Remember in Keychain", isOn: $remember).toggleStyle(.switch)
-                    Button {
-                        Task { await connect() }
-                    } label: {
-                        Text(studio.isValidating ? "Connecting…" : "Open office")
-                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 5)
-                    }
-                    .buttonStyle(.glassProminent).tint(StudioInk.enamel)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(studio.isValidating || address.trimmed.isEmpty || token.trimmed.isEmpty)
                 }
                 .padding(width > 405 ? 30 : 20)
                 .textFieldStyle(.roundedBorder).controlSize(.large)
@@ -77,7 +78,7 @@ struct PairOffice: View {
                 .keyboardType(.URL)
                 #endif
             Text("Device token").font(.subheadline.weight(.medium)).padding(.top, 10)
-            SecureField("Paste a device token", text: $token).rawInput()
+            SecureField("Paste a device token", text: $token).rawInput().privacySensitive()
         }
     }
 
@@ -140,6 +141,10 @@ struct OfficeHome: View {
                     }
                 }
                 machine(width)
+                if studio.owner && !studio.state.available.contains(where:\.ready) {
+                    Button("Finish setup",systemImage:"wand.and.stars") { desk.showSetup = true }
+                        .buttonStyle(.glass).controlSize(.large).deskControl()
+                }
                 if !studio.state.jobs.isEmpty { recentWork }
                 else if studio.state.preset("checkout") != nil {
                     HStack {
@@ -277,6 +282,13 @@ struct OfficeHome: View {
                     ForEach(studio.state.rooms) { Text($0.name).tag($0.id) }
                 }.pickerStyle(.menu).deskControl()
             }
+            if studio.state.profile(desk.selectedModel.nonempty ?? studio.preferredModel)?.provider == "codex",
+               let usage = URL(string:"https://chatgpt.com/settings/usage") {
+                ViewThatFits(in:.horizontal) {
+                    HStack { Text("Using ChatGPT plan"); Link("Manage usage",destination:usage).deskControl() }
+                    VStack(alignment:.leading) { Text("Using ChatGPT plan"); Link("Manage usage",destination:usage).deskControl() }
+                }.font(.caption)
+            }
             HStack(spacing: width < 300 ? 2 : 6) {
                 modelMenu.deskControl()
                 Spacer(minLength: 0)
@@ -345,6 +357,9 @@ struct OfficeHome: View {
                 }
             }
             Divider()
+            if studio.owner {
+                Button("Set up models and voice", systemImage:"slider.horizontal.3") { desk.showSetup = true }
+            }
             Button("Check connections", systemImage: "network") { desk.settingsPath = [.models]; desk.area = .settings }
         } label: {
             HStack(spacing: 7) {
@@ -479,6 +494,10 @@ struct OfficeHome: View {
             return
         }
         let choice = desk.selectedModel.nonempty ?? studio.preferredModel
+        if studio.owner && !studio.state.available.contains(where:{ $0.id == choice && $0.ready }) {
+            desk.showSetup = true
+            return
+        }
         if studio.state.profile(choice)?.local == false || (choice.isEmpty && !studio.state.localOnly) {
             askHosted = true
         } else { launch() }

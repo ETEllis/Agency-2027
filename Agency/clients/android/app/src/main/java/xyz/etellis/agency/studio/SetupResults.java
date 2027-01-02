@@ -26,7 +26,7 @@ final class SetupResults {
             "platform.openai.com","console.anthropic.com","platform.claude.com","aistudio.google.com",
             "openrouter.ai","platform.deepseek.com","console.groq.com","console.mistral.ai","console.x.ai",
             "api.together.ai","platform.moonshot.ai","platform.kimi.ai","fireworks.ai","platform.minimax.io",
-            "z.ai","modelstudio.console.alibabacloud.com","elevenlabs.io","fish.audio");
+            "z.ai","modelstudio.console.alibabacloud.com","refuseless.com","www.refuseless.com","elevenlabs.io","fish.audio");
     static String accountHost(String raw){
         try{
             URI target=new URI(raw);
@@ -41,9 +41,9 @@ final class SetupResults {
         List<JSONObject> options=new ArrayList<>();
         for(JSONObject p:items(scan,"providers")){
             String type=p.optString("provider");
-            if(type.isEmpty())continue;
+            if(type.isEmpty()||"starter".equals(type)||"apple".equals(type))continue;
             if(standalone&&("local".equals(p.optString("method"))||
-                    FirstRun.localEndpoint(type,p.optString("baseURL"),"")))continue;
+                    FirstRun.localEndpoint(type,p.optString("baseURL"),""))&&SetupChoices.installedModel(p)==null)continue;
             options.add(p);
         }
         return options;

@@ -22,7 +22,7 @@ export const providers = [
   ['mlx', 'MLX server'],
   ['lmstudio', 'LM Studio'],
   ['compatible', 'OpenAI-compatible'],
-  ['codex', 'ChatGPT via Codex'],
+  ['codex', 'ChatGPT'],
   ['responses', 'OpenAI Responses'],
   ['openai', 'OpenAI Chat'],
   ['anthropic', 'Anthropic'],
@@ -32,6 +32,7 @@ export const providers = [
 const efforts = [
   'inherit',
   'none',
+  'off',
   'minimal',
   'low',
   'medium',
@@ -41,7 +42,12 @@ const efforts = [
   'ultra',
   'persistent',
 ].map((x) => [x, human(x)]);
-const formatModel = (p) => providers.find(([id]) => id === p.provider)?.[1] || human(p.provider);
+const formatModel = (p) => {
+  if (p.provider === 'apple') return 'Apple Intelligence';
+  if (p.provider === 'starter') return 'Downloaded model';
+  if (p.provider === 'compatible' && p.baseURL === 'https://api.refuseless.com/v1') return 'Refuseless';
+  return providers.find(([id]) => id === p.provider)?.[1] || human(p.provider);
+};
 const sectionNav = [
   ['models', 'Models', 'model'],
   ['voice', 'Voices', 'wave'],
@@ -81,9 +87,9 @@ function models(s) {
         <div><dt>Tools</dt><dd>${p.tools ? 'Enabled' : 'None'}</dd></div>
         ${(p.inputPrice > 0 || p.outputPrice > 0) && h`<div><dt>Per million tokens</dt><dd>$${p.inputPrice} in · $${p.outputPrice} out</dd></div>`}
       </dl>
-      <div class="actions">${s.me.owner && p.ready && (p.local || !s.localOnly) && (s.defaultModel === p.id ? h`<span class="status done">${icon('check', 15)}Default for briefs</span>` : btn('makeDefault', 'Use for new briefs', 'check', p.id))}${btn('testProfile', 'Test connection', 'refresh', p.id)}${btn('discover', 'Find models', 'search', p.id)}${btn('profile', 'Edit', 'edit', p.id, 'linkish')}</div></article>`,
+      <div class="actions">${s.me.owner && p.ready && (p.local || !s.localOnly) && (s.defaultModel === p.id ? h`<span class="status done">${icon('check', 15)}Default for briefs</span>` : btn('makeDefault', 'Use for new briefs', 'check', p.id))}${btn('testProfile', 'Test connection', 'refresh', p.id)}${!['starter', 'apple'].includes(p.provider) && h`${btn('discover', 'Find models', 'search', p.id)}${btn('profile', 'Edit', 'edit', p.id, 'linkish')}`}</div></article>`,
     )}</div>
-    <p class="note">ChatGPT sign-in uses an authorized Codex session on the host. Signing in alone does not grant access to inference.</p></section>`;
+    <p class="note">Use Setup to connect ChatGPT or download a local model. Signing in does not run a test or start a brief.</p></section>`;
 }
 export function profileForm(p = {}) {
   return h`<form data-form="profile" data-id="${p.id || ''}" class="stack">
@@ -95,7 +101,7 @@ export function profileForm(p = {}) {
       ${field('baseURL', 'Base URL', p.baseURL, { type: 'url', placeholder: 'Use provider default', hint: 'Use HTTPS for remote services. Keep keys out of the URL.' })}
       ${field('key', 'API key', '', { type: 'password', autocomplete: 'new-password', placeholder: p.id ? 'Keep existing credential' : 'Use host credential, if configured', hint: 'Saved in the host’s credential store.' })}
     </div>
-    <div class="prompt-box" id="codex-access" hidden><h3>ChatGPT via Codex</h3><p>Sign in through Setup on this host. Inference uses your eligible plan.</p>${btn('setup', 'Open setup', 'cog')}</div>
+    <div class="prompt-box" id="codex-access" hidden><h3>ChatGPT</h3><p>Sign in through Setup. Requests use your eligible plan.</p>${btn('setup', 'Open setup', 'cog')}</div>
     <div class="actions">${btn('profileCatalog', 'Find models and reasoning', 'search')}<small role="status" id="profile-catalog-status"></small></div>
     <details class="advanced"><summary>Reasoning, limits &amp; pricing</summary><div class="stack">
       ${field('maxOutput', 'Maximum output per job step', p.maxOutput || 0, { type: 'number', min: 0, max: 32768, hint: '0 uses the step default. The signed-in CLI manages its own response length.' })}
@@ -177,7 +183,7 @@ export const budget = (n) =>
     hint: 'Leave at 0 for the office default.',
   });
 export const zoneDefault = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-function timeAt(date, zone) {
+export function timeAt(date, zone) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-GB', {
       timeZone: zone,

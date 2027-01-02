@@ -1,0 +1,80 @@
+[
+  {
+    "id": "qwen-light",
+    "name": "Qwen3.5 0.8B",
+    "repo": "unsloth/Qwen3.5-0.8B-GGUF",
+    "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+    "files": [
+      {
+        "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+        "bytes": 532517120,
+        "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
+      },
+      {
+        "name": "mmproj-F16.gguf",
+        "bytes": 204987232,
+        "sha256": "56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453"
+      }
+    ],
+    "detail": "Local writing, brief planning and photos.",
+    "template": "qwen35",
+    "context": 4096,
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "qwen-fast",
+    "name": "Qwen3 0.6B",
+    "repo": "Qwen/Qwen3-0.6B-GGUF",
+    "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+    "files": [
+      {
+        "name": "Qwen3-0.6B-Q8_0.gguf",
+        "bytes": 639446688,
+        "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+      }
+    ],
+    "detail": "A compact general assistant for short conversations.",
+    "template": "qwen3",
+    "context": 4096,
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "lfm-omni",
+    "name": "Liquid LFM3 Omni 2B",
+    "repo": "LiquidAI/LFM3-Omni-2B-GGUF",
+    "revision": "d508b88f08a5b4286f2d2805a6a8d69a0ff44c72",
+    "files": [
+      {
+        "name": "LFM3-Omni-2B-Q4_K_M.gguf",
+        "bytes": 1099630080,
+        "sha256": "9f8d30e9d4fd7a9349d586e077988229b3ca0a0e4ad730897563d1eccc9893e2"
+      },
+      {
+        "name": "mmproj-LFM3-Omni-2B-Q4_K_M.gguf",
+        "bytes": 291586720,
+        "sha256": "0a746c0794782a16d4456b230c2a0b5888a2d94a6677211edbed7d7a4177a39a"
+      }
+    ],
+    "detail": "Local speech, photos and text. Check the Liquid license before commercial use.",
+    "template": "lfm3",
+    "context": 4096,
+    "license": "Liquid Open License"
+  },
+  {
+    "id": "smol",
+    "name": "SmolLM2 360M",
+    "repo": "HuggingFaceTB/SmolLM2-360M-Instruct-GGUF",
+    "revision": "593b5a2e04c8f3e4ee880263f93e0bd2901ad47f",
+    "files": [
+      {
+        "name": "smollm2-360m-instruct-q8_0.gguf",
+        "bytes": 386404992,
+        "sha256": "48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201"
+      }
+    ],
+    "detail": "Smallest download. Best for simple English drafts.",
+    "template": "smol",
+    "context": 3072,
+    "license": "Apache-2.0"
+  }
+]

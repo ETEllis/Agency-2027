@@ -248,7 +248,7 @@ func serveOffice(ctx context.Context, dir, addr, cert, key string, launch, self 
 		return err
 	}
 	defer l.Close()
-	o, err := studio.Open(dir)
+	o, err := studio.OpenHost(dir)
 	if err != nil {
 		return err
 	}

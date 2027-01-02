@@ -132,7 +132,7 @@ func (s *Service) listVoices(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch provider {
 	case "local":
-		result.Voices = hostVoices(r.Context())
+		result.Voices = s.localVoices(r.Context())
 	case "elevenlabs":
 		result, err = s.elevenVoices(r.Context(), query, cursor)
 	case "fish":
@@ -215,6 +215,16 @@ func (s *Service) elevenVoices(ctx context.Context, q, cursor string) (library, 
 	if err != nil {
 		return out, err
 	}
+	if key := s.key("elevenlabs"); key != "" {
+		if strings.Contains(items.Next, key) {
+			return library{}, failure{502, "Invalid page returned by the voice provider."}
+		}
+		for _, row := range items.Voices {
+			if strings.Contains(row.ID, key) || strings.Contains(row.Name, key) || strings.Contains(row.Description, key) || strings.Contains(row.Labels["language"], key) || strings.Contains(row.Preview, key) {
+				return library{}, failure{502, "Invalid voice returned by the provider."}
+			}
+		}
+	}
 	if items.HasMore {
 		out.Next = items.Next
 	}
@@ -262,6 +272,13 @@ func (s *Service) fishVoices(ctx context.Context, q, cursor string, public bool)
 	var out library
 	if err != nil {
 		return out, err
+	}
+	if key := s.key("fish"); key != "" {
+		for _, row := range result.Items {
+			if strings.Contains(row.ID, key) || strings.Contains(row.Title, key) || strings.Contains(row.Description, key) || strings.Contains(strings.Join(row.Languages, " "), key) || len(row.Samples) > 0 && strings.Contains(row.Samples[0].Audio, key) {
+				return library{}, failure{502, "Invalid voice returned by the provider."}
+			}
+		}
 	}
 	if result.Total > page*size {
 		out.Next = strconv.Itoa(page + 1)

@@ -238,3 +238,174 @@ test('device speech excludes network voices and interrupts on cancellation', asy
     else delete globalThis.SpeechSynthesisUtterance;
   }
 });
+
+const { browserSignInLink } = await import(pathToFileURL(file('setup.js')));
+const { namedProvider, suggestedVoice, starterSize, voiceCatalog } = await import(
+  pathToFileURL(file('setup-choices.js'))
+);
+
+test('browser sign-in only opens the official flow with a same-host callback', () => {
+  const callback = 'http://127.0.0.1:51342/auth/callback';
+  const valid = new URL('https://auth.openai.com/api/accounts/authorize');
+  valid.search = new URLSearchParams({
+    client_id: 'dynamic_agent_client',
+    response_type: 'code',
+    code_challenge_method: 'S256',
+    redirect_uri: callback,
+    nonce: 'test',
+    code_challenge: 'challenge',
+    ext_agent_host_id: 'fixture',
+    resource: 'https://api.openai.com/v1',
+    state: 'test',
+  });
+  assert.equal(browserSignInLink(valid.href), valid.href);
+  for (const url of [
+    valid.href.replace('auth.openai.com', 'auth.openai.com.invalid'),
+    valid.href.replace('auth.openai.com', 'user@auth.openai.com'),
+    valid.href.replace('/authorize', '/other'),
+    valid.href.replace('S256', 'plain'),
+    valid.href.replace('dynamic_agent_client', 'another-client'),
+    valid.href.replace('127.0.0.1', '192.0.2.11'),
+    valid.href + '&redirect_uri=' + encodeURIComponent(callback),
+    valid.href + '#fragment',
+  ])
+    assert.equal(browserSignInLink(url), '');
+});
+
+test('automatic lookup requires a known provider at its intended address', () => {
+  const source = {
+    id: 'refuseless',
+    method: 'api',
+    provider: 'compatible',
+    baseURL: 'https://api.refuseless.com/v1',
+  };
+  assert.equal(namedProvider(source), true);
+  assert.equal(namedProvider({ ...source, id: 'saved-refuseless' }), false);
+  assert.equal(namedProvider({ ...source, baseURL: '' }), false);
+  assert.equal(namedProvider({ ...source, baseURL: 'https://api.refuseless.com.invalid/v1' }), false);
+  assert.equal(namedProvider({ ...source, provider: 'responses' }), false);
+  assert.equal(namedProvider({ ...source, baseURL: 'https://user@api.refuseless.com/v1' }), false);
+  assert.equal(onHost('starter', ''), true);
+  assert.deepEqual(effortChoices({ efforts: ['off', 'low', 'high', 'max'], defaultEffort: 'low' }), [
+    ['auto', 'Automatic · Low'],
+    ['off', 'Off'],
+    ['low', 'Low'],
+    ['high', 'High'],
+    ['max', 'Max'],
+  ]);
+});
+
+test('offline defaults prefer saved voice, then the right language and regional accent', () => {
+  const voices = [
+    { id: 'es', language: 'es', item: { default: true } },
+    { id: 'en', language: 'en-GB' },
+    { id: 'en-us', language: 'en_US' },
+  ];
+  assert.equal(suggestedVoice(voices, '', 'en-US').id, 'en-us');
+  assert.equal(suggestedVoice(voices, 'en', 'en-US').id, 'en');
+  assert.equal(suggestedVoice(voices, 'gone', 'de').id, 'es');
+  assert.equal(suggestedVoice([], '', 'en'), null);
+  assert.match(starterSize(543000000), /543 MB/);
+  assert.match(starterSize(1600000000), /1[.,]6 GB/);
+  assert.equal(starterSize(0), '');
+});
+
+test('voice catalogs deduplicate pages and stop on cancellation or a repeated cursor', async () => {
+  const signal = new AbortController().signal;
+  const data = await voiceCatalog(
+    'fish',
+    async (cursor) => ({
+      voices: [{ id: 'fish:a' }, { id: 'elevenlabs:other' }, ...(cursor ? [{ id: 'fish:b' }] : [])],
+      models: ['v1', ...(cursor ? ['v2'] : [])],
+      next: cursor ? '' : 'page-2',
+    }),
+    signal,
+  );
+  assert.deepEqual(
+    data.voices.map((v) => v.id),
+    ['fish:a', 'fish:b'],
+  );
+  assert.deepEqual(data.models, ['v1', 'v2']);
+  await assert.rejects(
+    voiceCatalog('fish', async () => ({ next: 'again' }), signal),
+    /repeated/,
+  );
+  const controller = new AbortController();
+  await assert.rejects(
+    voiceCatalog(
+      'elevenlabs',
+      async () => {
+        controller.abort();
+        return { next: 'new' };
+      },
+      controller.signal,
+    ),
+    { name: 'AbortError' },
+  );
+});
+
+const { checkRecording, fileKind, mediaKinds } = await import(pathToFileURL(file('local-media.js')));
+
+test('only an active local multimodal model can receive the supported file types', () => {
+  const profile = { id: 'starter', provider: 'starter', model: 'lfm-omni', local: true, ready: true };
+  const state = { profiles: [profile], me: { owner: true } };
+  assert.deepEqual(mediaKinds(state, 'starter'), ['image', 'audio']);
+  assert.deepEqual(mediaKinds({ ...state, me: { owner: false } }, 'starter'), []);
+  profile.model = 'qwen-light';
+  assert.deepEqual(mediaKinds(state, 'starter'), ['image']);
+  profile.ready = false;
+  assert.deepEqual(mediaKinds(state, 'starter'), []);
+  profile.ready = true;
+  profile.baseURL = 'https://remote.invalid/';
+  assert.deepEqual(mediaKinds(state, 'starter'), []);
+  assert.equal(fileKind({ type: 'image/png', size: 5 * 1024 * 1024 }, ['image']), 'image');
+  assert.throws(() => fileKind({ type: 'audio/wav', size: 100 }, ['image']), /photo/);
+  assert.throws(() => fileKind({ type: 'image/png', size: 5242881 }, ['image']), /5 MiB/);
+  assert.throws(() => fileKind({ type: 'image/svg+xml', size: 100 }, ['image']), /photo/);
+});
+
+test('recordings must be 16-bit PCM WAV no longer than 30 seconds', async () => {
+  const source = await readFile(file('agency_select.wav'));
+  const data = new Uint8Array(source).buffer;
+  checkRecording(data);
+  const view = new DataView(data);
+  view.setUint32(24, 1, true);
+  assert.throws(() => checkRecording(data), /30 seconds/);
+  view.setUint32(24, 44100, true);
+  view.setUint16(34, 8, true);
+  assert.throws(() => checkRecording(data), /16-bit/);
+  assert.throws(() => checkRecording(data.slice(0, 15)), /PCM/);
+});
+
+const { personalResult } = await import(pathToFileURL(file('office.js')));
+const { repeatable, approveRepeat } = await import(pathToFileURL(file('repeat.js')));
+
+test('completed personal work leads with the result and team work keeps the graph', () => {
+  const job = { status: 'done', preset: 'director', result: 'Answer' };
+  const one = { roles: [{ partners: [{}] }] };
+  assert.equal(personalResult(job, one), true);
+  assert.equal(personalResult({ ...job, preset: 'solo' }, one), true);
+  assert.equal(personalResult({ ...job, status: 'running' }, one), false);
+  assert.equal(personalResult({ ...job, preset: 'launch' }, one), false);
+  assert.equal(personalResult(job, { roles: [{ partners: [{}, {}] }] }), false);
+});
+
+test('repeat permission covers every model, guest jobs cannot become ongoing work', async () => {
+  const s = { me: { owner: true }, rooms: [{ id: 'desk', name: 'Desk' }], profiles: [
+    { id: 'local', name: 'Local', local: true, ready: true },
+    { id: 'other', name: 'Hosted reviewer', local: false, ready: true },
+  ] };
+  const team = { roles: [{ partners: [{ model: 'other' }] }] };
+  const job = { status: 'done', revision: 1, room: 'desk' };
+  assert.equal(repeatable(s, job), true);
+  for (const extra of [{ guestOnly: true }, { transferTo: 'other' }, { source: 'schedule/self' }])
+    assert.equal(repeatable(s, { ...job, ...extra }), false);
+  let prompt;
+  const api = { current: () => s, confirmAction: async (...args) => { prompt = args; return false; } };
+  const schedule = { trigger: 'inbound', room: 'desk', model: 'local' };
+  assert.equal(await approveRepeat(api, schedule, team, true), false);
+  assert.match(prompt[1], /Hosted reviewer/);
+  assert.match(prompt[1], /charges/);
+  s.localOnly = true;
+  await assert.rejects(approveRepeat(api, schedule, team, true), /online model/);
+});

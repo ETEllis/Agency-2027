@@ -32,7 +32,7 @@ cp "$base"/desktop/Agency/Bundle/*.command "$base/desktop/Agency/Bundle/Start he
 chmod 755 "$root"/*.command "$root/agency"
 app="$root/Agency.app"
 if [[ -n "$embedded" ]]; then
-    /usr/bin/plutil -replace CFBundleVersion -string 5 "$app/Contents/Info.plist"
+    /usr/bin/plutil -replace CFBundleVersion -string 6 "$app/Contents/Info.plist"
     mkdir -p "$app/Contents/Helpers"
     cp -p "$embedded" "$app/Contents/Helpers/agency"
     /usr/bin/codesign --verify --strict "$app/Contents/Helpers/agency"

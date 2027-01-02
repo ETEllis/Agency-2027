@@ -90,6 +90,9 @@ struct Room: Codable, Sendable, Equatable, Identifiable {
 }
 
 struct Job: Codable, Sendable, Equatable, Identifiable {
+    var guestOnly: Bool?
+    var transferTo: String?
+    var transferID: String?
     var id: String = ""
     var room: String = ""
     var preset: String = ""
@@ -187,6 +190,8 @@ struct PairedDevice: Codable, Sendable, Equatable, Identifiable {
 }
 
 struct WakeSchedule: Codable, Sendable, Equatable, Identifiable {
+    var sourceJob: String?
+    var sourceVersion: Int?
     var id: String = ""
     var name: String = ""
     var preset: String = ""

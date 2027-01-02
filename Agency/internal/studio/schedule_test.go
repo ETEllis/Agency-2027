@@ -20,7 +20,7 @@ func TestBoundTriggersQuietHoursAndChildren(t *testing.T) {
 	parent := act(t, o, Action{Action: "schedule", Schedule: &sc}).ID
 	other := act(t, o, Action{Action: "room", Name: "Other", Kind: "private"}).ID
 	at := time.Date(2027, time.January, 1, 12, 0, 0, 0, time.UTC)
-	for _, event := range []Event{{Room: "desk", Kind: "message", Text: "contact.received"}, {Room: other, Kind: "contact.received"}, {Room: "desk", Kind: "contact.received", Origin: "remote"}} {
+	for _, event := range []Event{{Room: "desk", Kind: "message", Text: "contact.received"}, {Room: other, Kind: "contact.received"}, {Room: "desk", Kind: "contact.received"}, {Room: "desk", Actor: leader, Kind: "contact.verified", Cause: "remote-audit", Origin: "remote"}} {
 		if err := o.change(func(t *txn) error { t.emit(event); return nil }); err != nil {
 			t.Fatal(err)
 		}
@@ -35,7 +35,7 @@ func TestBoundTriggersQuietHoursAndChildren(t *testing.T) {
 		t.Fatal("parent scope lost")
 	}
 	if err := o.change(func(t *txn) error {
-		t.emit(Event{Room: "desk", Kind: "contact.received", Text: "NEVER DISPLAY AS COMMAND", At: at.Add(-24 * time.Hour).Format(time.RFC3339)})
+		t.emit(Event{Room: "desk", Actor: leader, Kind: "contact.verified", Cause: "verified-audit", Text: "NEVER DISPLAY AS COMMAND", At: at.Add(-24 * time.Hour).Format(time.RFC3339)})
 		return nil
 	}); err != nil {
 		t.Fatal(err)

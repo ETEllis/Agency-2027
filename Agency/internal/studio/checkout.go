@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -60,7 +61,17 @@ func TestBestSingleDiscount(t *testing.T) {
 `
 const checkoutMod = "module example.org/agency-checkout\n\ngo 1.24\n"
 
+func bundledChecks() bool {
+	if runtime.GOOS == "js" || runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		return true
+	}
+	_, err := exec.LookPath("go")
+	return err != nil
+}
 func fixtureTest(ctx context.Context, dir, source, tests string) (string, error) {
+	if bundledChecks() {
+		return evaluateCheckout(ctx, source, tests)
+	}
 	for file, data := range map[string]string{"go.mod": checkoutMod, "checkout.go": source, "checkout_test.go": tests} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0600); err != nil {
 			return "", err
@@ -255,7 +266,11 @@ func (r run) checkout() error {
 		j.Progress = 100
 		j.Result = "Best single discount applied. One tap, explicit consent and combined-offer regression verified. No transactions were sent."
 		test := t.file(j, "rehearsal.txt", "text/plain", []byte(proof))
-		t.emit(Event{Job: j.ID, Kind: "evidence", Actor: "rehearsal.stager", Text: "Rebuilt and tested in a fresh directory", Artifact: test.ID})
+		receipt := "Rebuilt and tested in a fresh directory"
+		if bundledChecks() {
+			receipt = "Reopened the package and ran the on-device regression checks"
+		}
+		t.emit(Event{Job: j.ID, Kind: "evidence", Actor: "rehearsal.stager", Text: receipt, Artifact: test.ID})
 		f := t.file(j, "checkout.zip", "application/zip", archive)
 		t.emit(Event{Job: j.ID, Kind: "complete", Actor: "publisher.verifier", Text: j.Result, Artifact: f.ID, Cause: t.Tasks[j.ID]["cause"]})
 		return nil

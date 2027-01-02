@@ -5,6 +5,7 @@
   "plans": [
     {
       "id": "aws",
+      "consoleURL": "https://lightsail.aws.amazon.com/ls/webapp/create/instance",
       "name": "AWS Lightsail",
       "shape": "Linux Micro · 1 GB RAM · 40 GB SSD · public IPv4",
       "regions": ["us-east-2", "us-east-1", "us-west-2"],
@@ -32,6 +33,7 @@
     },
     {
       "id": "gcp",
+      "consoleURL": "https://console.cloud.google.com/compute/instancesAdd",
       "name": "Google Compute Engine",
       "shape": "e2-micro · standard persistent disk · non-preemptible",
       "regions": ["us-central1", "us-west1", "us-east1"],
@@ -57,6 +59,7 @@
     },
     {
       "id": "oracle",
+      "consoleURL": "https://cloud.oracle.com/compute/instances/create",
       "name": "Oracle Cloud Infrastructure",
       "shape": "VM.Standard.A1.Flex · ARM64 · 1 OCPU · 6 GB RAM",
       "regions": ["Your tenancy’s home region"],
@@ -82,6 +85,7 @@
     },
     {
       "id": "vps",
+      "consoleURL": "https://github.com/ETEllis/Agency-2027/blob/main/Agency/docs/STUDIO_HOSTING.md",
       "name": "Your Linux host",
       "shape": "Dedicated Ubuntu 24.04 or Debian 12 · amd64 or arm64",
       "regions": ["Choose a location you control"],

@@ -1,6 +1,32 @@
 # Agency on Android
 
-Agency is a native Android client for the same Studio host used by the terminal, browser and Apple apps. It uses Android framework views and custom Canvas graphics. The APK contains no inference engine, provider keys or sample office.
+## Get the app
+
+The [Agency Android installer](https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Android.apk) is the download for version 2.0.0-rc.3. This candidate is debug-signed so it can be installed for review. It is not a Play Store or production-keystore release. Confirm the source and file on the [release page](https://github.com/ETEllis/Agency-2027/releases/tag/v2.0.0-rc.3) before opening the download on a supported 64-bit Android device running Android 10 or later. Review Android’s install prompt and open **Agency**. The full app includes its own office and model engine. Model files download separately.
+
+Choosing **Use this team** on the campaign page opens Agency with the Launch team when the app is already installed. If Android asks you to install first, download the APK, open Agency, then return to the same page and choose **Use this team** again. The chosen team stays selected through first-run setup.
+
+## Start on this device
+
+1. Wait for **Set up Agency** to check what is ready. Choose **Start with this model** if one is available. Otherwise check the size and tap **Download & start**. To select a different download, tap **Choose another local model**. See [model sizes and uses](STUDIO_SETUP.md#choose-a-download).
+2. Leave Agency open. You can **Pause download**, then choose **Resume download**. After an interruption, use **Check download** or **Retry download**. Wait for the local check to finish.
+3. Choose **Director**, type a short request and tap **Go**. With a hardware keyboard, use **Ctrl+Enter**. Read the answer, use **Copy** or **Share** if you wish, and expand the details to see **Team** and **Time**.
+4. To reuse a result, choose **Keep doing this**. Try **Only when I ask** first. [Review automatic runs](STUDIO_OPERATIONS.md#keep-doing-this) before enabling them. Android can suspend the office when the app is in the background.
+
+A text request works without a voice. **Browse voices** lets you choose an offline Android voice. Setup checks available voices and dictation support without recording. If there’s no suitable voice, you can keep typing, use **Install Android voices** where available, or choose the larger Liquid Omni download for English speech. Switching models can pause work already using the old download.
+
+## Use an account or another office
+
+- Open **Models and providers** to choose an account or provider. For [ChatGPT or an API key](STUDIO_SETUP.md#connect-an-account), approve online access only when you want it. Select **Refuseless** before pasting an `abl_` key. Review the returned models, reasoning options and any charge for a test. Use **Scan again** after changing a connection.
+- To use existing work, open **Advanced → Paste device link** or **Keep working while I’m away → Connect an existing office**. Check the destination and approve the switch. Save your draft first. The linked office keeps its own models, work and permissions. Remembered credentials use Android Keystore protection.
+- To invite your own second device, open **Settings → Devices and access → Link my device**. Share the one-use link privately. A private link carries the certificate fingerprint. A public HTTPS invitation uses the system certificate checks and asks you to confirm the named host.
+- Open **Contact desk** as the owner to [practice a reply](STUDIO_CONTACT.md). **Keep working while I’m away** also lets you [prepare another host](STUDIO_HOSTING.md) without buying a server.
+
+## Field notes
+
+Using your on-device office, make Qwen3.5 0.8B or Liquid LFM3 Omni 2B the active default. Tap the field note button and choose **Describe a photo**. With Omni you can also choose **Transcribe a WAV**. Select one file with Android’s picker. Edit the observation and tap **Add to brief** to append it to your existing draft. Review the draft before pressing **Go**.
+
+Use a JPEG or PNG, or a 16-bit PCM WAV up to 30 seconds. The file limit is 5 MiB. Android resizes large photos for local analysis. If you switch offices or models, choose the file again. See [supported formats](STUDIO_OPERATIONS.md#add-a-photo-or-recording).
 
 ## Calling and feedback
 
@@ -8,33 +34,13 @@ Tap the handset for a local conversation. Its rim unfolds into a suspended Möbi
 
 Sounds and haptics are independent settings. The app uses system touch feedback and short, preloaded sonification samples. Preview them on a device to check the physical feel. An existing system mute, touch setting or notification-channel preference still applies. A live call takes precedence over interface noises.
 
-## Start or join an office
-
-[First-run setup](STUDIO_SETUP.md) starts an app-private office when the native library is present. A device can connect to a supported model API directly. You can also paste a one-use invitation for an existing office. The implementation keeps the master key protected by Android Keystore.
-
-## Connect manually
-
-1. On the host, start Studio with HTTPS on its reachable address. A private certificate can be generated with `--pin`. Compare its SHA-256 fingerprint with the host owner over a separate trusted channel.
-2. In Settings on an owner client, open Devices. Issue a token restricted to the required rooms. An owner token also grants approvals, model settings and device management.
-3. On Android, enter the exact HTTPS origin, device token and optional certificate fingerprint. Leave **Remember on this device** selected to store the pairing encrypted with an Android Keystore key.
-4. A direct local connection on Android 17 can show the system **Nearby devices** prompt. Review the displayed host before granting permission. Studio does not scan for other machines.
-5. Pick a team and a model. If the device has restricted access, choose an available room. Type the desired result and press **Go** or use **Ctrl+Enter**. The handset starts a conversation with the Director. Review any hosted provider or spending prompt before proceeding.
-
-For a USB-only development connection, an authorized ADB reverse can expose the host on device loopback. Use `http://127.0.0.1:7463` in that case. Remote origins require HTTPS. The client refuses redirects and keeps tokens out of URLs.
-
-## Local network access
-
-[Android 17](https://developer.android.com/about/versions/17/behavior-changes-17) enforces the [local network permission](https://developer.android.com/privacy-and-security/local-network-permission) for apps targeting API 37. This client connects to a known, manually supplied origin. It declares `android.permission.ACCESS_LOCAL_NETWORK` and checks it at runtime on API 37 and later for direct LAN hosts.
-
-The local-host check recognizes private and link-local IP addresses, IPv6 unique-local addresses, single-label hostnames and common LAN suffixes. It checks ordinary DNS results on the I/O executor for split-DNS configurations. A `.local` name is classified before resolving it. Public addresses and numeric loopback do not require a LAN prompt. A network that changes how a hostname resolves can require a fresh connection. Android enforces the final network boundary.
-
-If permission is denied, choose **Allow local access** or **App permissions** when ready. A saved office retries only after permission is granted. For a connected LAN office, revocation stops foreground refresh and voice access. Android can restart an app after revoking a permission. Existing host work continues independently. Reopening checks the authorized snapshot. Unconfirmed mutations are never automatically resubmitted. Disconnecting clears the local pairing. Revoking the device on the host invalidates its token.
+The first call may request microphone permission. If Android’s offline recognizer is unavailable, an active Liquid Omni model on this device can transcribe short English turns locally. That fallback is limited to the embedded office. A paired office has its own capabilities. Cancel the call or return to typing if recognition is unavailable.
 
 ## Layout and interaction
 
 The office uses [Material 3 Expressive principles](https://design.google/library/expressive-material-design-google-research) in native framework controls. One editor contains the profile selector, a dimensional sea-glass voice key and a copper action. The office wall extends behind the system bars, while [insets](https://developer.android.com/develop/ui/views/layout/edge-to-edge) protect the controls, keyboard and camera cutouts.
 
-**Settings → Window** defaults to Observatory. The glass and rim stay fixed. The view banks across three overlapping panoramas. Near stars move faster than the distant sky. The most recently updated running job gradually changes flight speed. A waiting job coasts. Tap the porthole to pause or resume the orbit. The lens uses an Android [bitmap mesh](https://developer.android.com/reference/android/graphics/Canvas#drawBitmapMesh(android.graphics.Bitmap,int,int,float%5B%5D,int,int%5B%5D,int,android.graphics.Paint)) to compress the view toward the edge. The sky is decorative and conveys no office activity. The window holds still when hidden, in [Battery Saver](https://developer.android.com/reference/android/os/PowerManager#isPowerSaveMode()) or when [system animations are disabled](https://developer.android.com/reference/android/animation/ValueAnimator#areAnimatorsEnabled()). Choose Coast for the Mediterranean window, with separate day, night, portrait and landscape artwork.
+**Settings → Window** defaults to Observatory. The glass and rim stay fixed. The view banks across three overlapping panoramas. Near stars move faster than the distant sky. The most recently updated running job gradually changes flight speed. A waiting job coasts. Tap the porthole to pause or resume the orbit. The lens uses an Android [bitmap mesh](https://developer.android.com/reference/android/graphics/Canvas#drawBitmapMesh(android.graphics.Bitmap,int,int,float%5B%5D,int,int%5B%5D,int,android.graphics.Paint)) to compress the view toward the edge. Use the event ledger to check progress or diagnose an interruption. The window holds still when hidden, in [Battery Saver](https://developer.android.com/reference/android/os/PowerManager#isPowerSaveMode()) or when [system animations are disabled](https://developer.android.com/reference/android/animation/ValueAnimator#areAnimatorsEnabled()). Choose Coast for the Mediterranean window, with separate day, night, portrait and landscape artwork.
 
 Select System, Light or Dark on this device. In **Settings → Appearance**, select Limestone for fine paper grain, Crystal for luminous edges, Sea glass for a soft tint or Titanium for a horizontal brushed texture. The finish and window are independent choices stored only on this device. Both carry across day and night appearances. These finishes use lightweight Canvas gradients and texture tiles. The same controls, permissions and work history remain available with every finish.
 
@@ -58,7 +64,25 @@ The Apache-2.0 AndroidLiquidGlass / Backdrop reference illustrates the response 
 - **Time** places events in chronological order with extra spacing for simultaneous work. Thicker marks indicate senders, crossings connect participants, rings denote checks and crosses identify failures or returns. Drag across the lanes at normal zoom, use the slider or select an entry in the ledger. The same selection drives replay, comparison, evidence inspection and branching.
 - **Keyboard and TalkBack** have text alternatives to the canvas. Use left and right to move through a focused trace, Enter to select, plus and minus to zoom, and zero to reset. The role picker and event ledger expose names and actions without relying on color.
 - **Rooms** supports invitations, direct delegation and inspection of the text crossing a handoff. Owners control access and scheduling. The client checks each artifact's size and SHA-256 before offering to save it. The mobile preview limit is 16 MiB.
-- **Director** supports device dictation with a compatible on-device speech recognizer on Android 12 and later. Type when recognition is unavailable. Choose device or host playback, separate the spoken and review models, interrupt an answer or revise an assignment. The app asks before turning a conversation into work. Hosted generation can incur charges. Decision notifications reflect foreground updates while connected. Background push delivery is outside this client.
+- **Director** supports device dictation with a compatible on-device speech recognizer on Android 12 and later. See [local speech options](STUDIO_VOICE.md#start-locally) if recognition is unavailable. Choose device or host playback, separate the spoken and review models, interrupt an answer or revise an assignment. The app asks before turning a conversation into work. Hosted generation can incur charges. Decision notifications reflect foreground updates while connected. Background push delivery is outside this client.
+
+## Connect manually
+
+1. On the host, start Studio with HTTPS on its reachable address. A private certificate can be generated with `--pin`. Compare its SHA-256 fingerprint with the host owner over a separate trusted channel.
+2. In Settings on an owner client, open Devices. Issue a token restricted to the required rooms. An owner token also grants approvals, model settings and device management.
+3. On Android, enter the exact HTTPS origin, device token and optional certificate fingerprint. Leave **Remember on this device** selected to store the pairing encrypted with an Android Keystore key.
+4. A direct local connection on Android 17 can show the system **Nearby devices** prompt. Review the displayed host before granting permission. Studio does not scan for other machines.
+5. Pick a team and a model. If the device has restricted access, choose an available room. Type the desired result and press **Go** or use **Ctrl+Enter**. The handset starts a conversation with the Director. Review any hosted provider or spending prompt before proceeding.
+
+For a USB-only development connection, an authorized ADB reverse can expose the host on device loopback. Use `http://127.0.0.1:7463` in that case. Remote origins require HTTPS. The client refuses redirects. Keep long-lived credentials out of URLs.
+
+## Local network access
+
+[Android 17](https://developer.android.com/about/versions/17/behavior-changes-17) enforces the [local network permission](https://developer.android.com/privacy-and-security/local-network-permission) for apps targeting API 37. This client connects to a known, manually supplied origin. It declares `android.permission.ACCESS_LOCAL_NETWORK` and checks it at runtime on API 37 and later for direct LAN hosts.
+
+The local-host check recognizes private and link-local IP addresses, IPv6 unique-local addresses, single-label hostnames and common LAN suffixes. It checks ordinary DNS results on the I/O executor for split-DNS configurations. A `.local` name is classified before resolving it. Public addresses and numeric loopback do not require a LAN prompt. A network that changes how a hostname resolves can require a fresh connection. Android enforces the final network boundary.
+
+If permission is denied, choose **Allow local access** or **App permissions** when ready. A saved office retries only after permission is granted. For a connected LAN office, revocation stops foreground refresh and voice access. Android can restart an app after revoking a permission. Existing host work continues independently. Reopening checks the authorized snapshot. Unconfirmed mutations are never automatically resubmitted. Disconnecting clears the local pairing. Revoking the device on the host invalidates its token.
 
 ## Build and verify
 
@@ -71,8 +95,9 @@ The Apache-2.0 AndroidLiquidGlass / Backdrop reference illustrates the response 
 | Build Tools | 37.0.0 |
 | Gradle and Android Gradle Plugin | 9.6.0 and 9.5.3 |
 
-For the embedded office, install Go and Android NDK 29. Set ANDROID_NDK_HOME to the NDK folder and OUTPUT to an absolute external build directory. Build both 64-bit libraries from the repository root. Gradle uses AGENCY_ANDROID_OFFICE to package them. Without the libraries, the Android client requires a separate office.
+For the embedded office, install Go 1.24 or later, CMake, Ninja and Android NDK 29. The build fetches and checks a pinned llama.cpp archive. Set `ANDROID_NDK_HOME` to the NDK folder and `OUTPUT` to an absolute external build directory. Use `AGENCY_ENGINE_DIR` outside the library tree to reuse the engine. Build both 64-bit libraries from the folder containing `go.mod`. Gradle uses AGENCY_ANDROID_OFFICE to package them. Without the libraries, the Android client requires a separate office.
 
+    export AGENCY_ENGINE_DIR="$OUTPUT/engine"
     export AGENCY_ANDROID_OFFICE="$OUTPUT/libs"
     scripts/build-mobile-office android "$AGENCY_ANDROID_OFFICE" arm64
     scripts/build-mobile-office android "$AGENCY_ANDROID_OFFICE" amd64
@@ -87,13 +112,13 @@ scripts/build-sdk "$OUTPUT"
 gradle :app:assembleRelease
 ```
 
-The direct build produces `Agency-unsigned.apk` for inspection. Neither path embeds a signing key. An approved signature is required before installation. For a signed APK and an authorized device, the helper verifies the signature, alignment, package name and selected device before installation and launch.
+The direct build produces `Agency-unsigned.apk` for inspection and builds both embedded libraries if `AGENCY_ANDROID_OFFICE` is unset. Keep the same variable set for Gradle to package those libraries. The package ID is `xyz.etellis.agency.studio`, version code 3. Neither path embeds a signing key. An approved signature is required before installation. For a signed APK and an authorized device, the helper verifies the signature, alignment, package name and selected device before installation and launch.
 
 ```sh
 scripts/install-signed "$DEVICE_SERIAL" "$SIGNED_APK"
 ```
 
-The portable checks exercise origin restrictions, credentials and file identifiers on the host JVM. To add a read-only check against an authorized server, set `AGENCY_TEST_ORIGIN`, `AGENCY_TEST_TOKEN_FILE` and, for private HTTPS, `AGENCY_TEST_PIN`. Run `scripts/check-sdk "$OUTPUT"` again. The checks read the office state and voice capabilities. The SDK 37.2 build of the adaptive client passed before the signature and surface update. Check the exact release artifact separately.
+The portable checks exercise origin restrictions, credentials and file identifiers on the host JVM. To add a read-only check against an authorized server, set `AGENCY_TEST_ORIGIN`, `AGENCY_TEST_TOKEN_FILE` and, for private HTTPS, `AGENCY_TEST_PIN`. Run `scripts/check-sdk "$OUTPUT"` again. The checks read the office state and voice capabilities. Check the exact signed release artifact separately. The package and device checks do not establish that its signer is trusted.
 
 Before distribution, check pause and resume, backgrounding, Battery Saver, reduced motion, both windows with all four finishes, and permission grant, denial, revocation and saved reconnect on API 37. Verify a phone in portrait and landscape, a tablet in split screen, light and dark appearances, larger fonts, a hardware keyboard, TalkBack, predictive back cancellation, dictation, interruption and the approval flow. Host-side probes cannot establish device behavior.
 
@@ -103,6 +128,8 @@ The project follows the [Android 17 SDK setup](https://developer.android.com/abo
 
 ## Run the interface tests
 
-Run `gradle :app:testDebugUnitTest` on JDK 21 or newer. The tests use [Robolectric](https://robolectric.org/getting-started/) 4.18.1 at API 37 with native graphics. They do not require a signing key, an emulator or an installed phone. They exercise an unpaired start, team and model changes with an unsent draft, window and material settings, adaptive controls and shared event selection. The test transport disables service requests.
+Run `gradle :app:testDebugUnitTest` on JDK 21 or newer. The tests use [Robolectric](https://robolectric.org/getting-started/) 4.18.1 at API 37 with native graphics. They do not require a signing key, an emulator or an installed phone. They exercise start and resume, voice selection, recording with synthetic audio, hosted consent, Field Notes, Contact Desk, repeat permissions, adaptive layouts and answer details. The test transport disables service requests.
 
 The default fixture uses anonymous test data. For a replay from an isolated test office, set `AGENCY_ANDROID_TEST_STATE` to a protocol 1 state snapshot containing a completed checkout. Never use a personal office dump for a shared build. Set `AGENCY_ANDROID_SHOTS` to an empty, private folder to export the layouts. Use `ROBOLECTRIC_DEPENDENCY_DIR` for a local directory containing the matching instrumented framework when testing offline. The screenshots establish rendering and interaction in a test framework. Permissions, input devices, notification delivery and real device timing still need a phone.
+
+An emulator run separately showed a Qwen3.5 0.8B download, a completed Director answer and a reopened office. The newer interface tests used synthetic responses and blocked real network calls. Neither check establishes release signing, physical microphone quality, a live provider account or a public deployment.
