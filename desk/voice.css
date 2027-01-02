@@ -1,0 +1,375 @@
+.voice-settings {
+  gap: 18px;
+}
+.voice-settings section {
+  margin-top: 14px;
+}
+.voice-config {
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.voice-connections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.voice-connector {
+  padding: 15px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+.voice-connector summary {
+  font-size: 14px;
+}
+.voice-connector summary .status {
+  float: right;
+}
+.voice-connector > div {
+  margin-top: 14px;
+}
+.voice-connector p {
+  font-size: 14px;
+}
+.library-search {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.7fr) minmax(0, 1.8fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.voice-item {
+  padding: 12px 3px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  gap: 10px;
+}
+.voice-name {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.voice-item .actions {
+  gap: 4px;
+}
+.voice-item small {
+  display: block;
+  margin-top: 4px;
+}
+.voice-item [aria-pressed='true'] svg {
+  color: var(--gold);
+  fill: var(--honey);
+}
+.voice-item .btn {
+  font-size: 13px;
+}
+#voice-update:empty,
+#design:empty {
+  display: none;
+}
+#voice-update {
+  color: var(--teal);
+  font-size: 14px;
+}
+#samples audio {
+  margin-top: 10px;
+  width: 100%;
+}
+.talk-top,
+.voice-center {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.voice-instrument {
+  position: relative;
+  border-block: 1px solid var(--line);
+  padding: 15px 1px;
+}
+.voice-center {
+  gap: 15px;
+}
+.talk .voice-cradle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 0;
+  flex: none;
+  border-radius: 50%;
+  color: var(--ink);
+  background: linear-gradient(135deg, #fff, #e5e6e4 65%, #fcfcfa);
+  box-shadow:
+    var(--polish),
+    inset 0 -3px 5px #0002;
+}
+[data-theme='dark'] .talk .voice-cradle {
+  background: linear-gradient(125deg, #54595d, #25282b 70%);
+}
+.voice-cradle svg,
+.mic-lens svg {
+  stroke-width: 2.35;
+}
+#voice-band,
+.talk-key .call-border {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: none;
+}
+.talk .voice-cradle:active:not(:disabled) {
+  transform: none;
+  scale: 1;
+}
+#sheet.direct-connect:not(.floating-director) {
+  visibility: hidden;
+  pointer-events: none;
+}
+#sheet.direct-connect::backdrop {
+  background: none;
+  backdrop-filter: none;
+}
+.voice-center > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.voice-center #voice-activity {
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#meter {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .voice-switch:active {
+    translate: 0 1px;
+    scale: 0.96;
+  }
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  #meter {
+    position: static;
+    width: min(115px, 100%);
+    height: 8px;
+    clip-path: none;
+  }
+}
+@media (forced-colors: active) {
+  .voice-center .voice-switch {
+    border-color: ButtonText;
+  }
+  .voice-switch.listening {
+    outline: 2px solid Highlight;
+  }
+}
+#voice-history {
+  max-height: 35dvh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 4px 8px;
+}
+.utterance {
+  padding: 12px 16px;
+  background: var(--rail);
+  border-radius: 15px;
+  max-width: 95%;
+  align-self: flex-start;
+}
+.utterance.transcript {
+  align-self: flex-end;
+  background: var(--sea);
+}
+.utterance.stale,
+.utterance.error {
+  background: var(--warning-bg);
+}
+.utterance small {
+  display: block;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 4px;
+}
+.utterance p {
+  white-space: pre-wrap;
+}
+.utterance.pending {
+  border: 1px dashed var(--deep-line);
+}
+#text-turn {
+  flex-wrap: nowrap;
+}
+#text-turn label {
+  flex: 1;
+  min-width: 0;
+}
+#text-turn input {
+  width: 100%;
+}
+@media (max-width: 740px) {
+  .voice-connections {
+    grid-template-columns: 1fr;
+  }
+  .voice-center {
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 0 0;
+  }
+  .voice-center .voice-switch {
+    width: 45px;
+    height: 45px;
+  }
+  .voice-switch svg {
+    width: 22px;
+  }
+  .voice-center .btn {
+    padding-inline: 9px;
+  }
+  .voice-center .btn svg,
+  .voice-item .btn svg,
+  #text-turn .btn svg {
+    display: none;
+  }
+  .voice-item .actions {
+    gap: 0;
+  }
+  .voice-item .btn {
+    padding: 7px;
+  }
+  .library-search {
+    grid-template-columns: 1fr auto;
+  }
+  .library-search .field:first-child {
+    grid-column: 1/-1;
+  }
+  .talk {
+    gap: 12px;
+  }
+}
+
+/* The dialog is modeless in flight. Only the strip participates in hit
+   testing. Transcript, route selection and microphone status remain mounted. */
+#sheet.floating-director[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+  animation: none;
+}
+#sheet.floating-director .sheet-head,
+#sheet.floating-director .talk > :not(.voice-instrument),
+#sheet.floating-director .voice-center > button:not(.voice-cradle),
+#sheet.floating-director .voice-cradle svg,
+#sheet.floating-director #sheet-error,
+#sheet.floating-director .voice-cradle::before,
+#sheet.floating-director .voice-center #mic-text {
+  display: none;
+}
+#sheet.floating-director .voice-center {
+  display: contents;
+}
+#sheet.floating-director .voice-center > div {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#sheet.floating-director .sheet-body {
+  padding: 0;
+}
+#sheet.floating-director .voice-instrument {
+  position: static;
+}
+#sheet.floating-director .voice-cradle {
+  --size: min(94vw, 47svh, 408px);
+  position: fixed;
+  left: var(--offset-x, clamp(0px, calc(60% - var(--size) * 0.5), calc(100vw - var(--size))));
+  top: var(--offset-y, calc(100dvh - var(--size) * 0.52 - max(64px, env(safe-area-inset-bottom))));
+  width: var(--size);
+  height: calc(var(--size) * 0.52);
+  touch-action: none;
+  pointer-events: auto;
+  cursor: grab;
+  user-select: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#sheet.floating-director .voice-cradle:active {
+  cursor: grabbing;
+}
+#sheet.floating-director #voice-band {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 calc(2px + 11px * var(--lift, 0)) calc(1px + 7px * var(--lift, 0)) #13172847);
+}
+[data-theme='dark'] #sheet.floating-director #voice-band {
+  filter: drop-shadow(0 calc(2px + 14px * var(--lift, 0)) calc(1px + 9px * var(--lift, 0)) #000b);
+}
+[data-director-live] .talk-key .call-border {
+  visibility: hidden;
+}
+[data-director-live] .talk-key .mic-lens svg {
+  transform: rotate(135deg);
+  color: var(--warning);
+}
+[aria-busy='true'].talk-key .call-border {
+  filter: saturate(1.9);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .talk-key .mic-lens svg {
+    transition:
+      transform 0.24s,
+      color 0.18s;
+  }
+  .talk-key[aria-busy='true'] .call-border {
+    animation: calling 1.6s linear infinite;
+  }
+}
+@keyframes calling {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (max-width: 700px), (max-aspect-ratio: 1) {
+  #sheet.floating-director .voice-cradle {
+    --size: min(76vw, 35svh, 340px);
+    left: var(--offset-x, calc(50% - var(--size) * 0.5));
+    top: var(--offset-y, max(70px, env(safe-area-inset-top)));
+  }
+}
+@media (max-height: 410px) {
+  #sheet.floating-director .voice-cradle {
+    top: var(--offset-y, 9px);
+  }
+}

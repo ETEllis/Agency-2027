@@ -1,0 +1,637 @@
+/* A single inset sheet over the live office. The existing window and finish
+   supply the reflection and grain. No additional full-screen background. */
+#sheet.studio-setup {
+  --setup-pad: clamp(20px, 5vw, 34px);
+  --setup-ink: #15171a;
+  --setup-inverse: #fcfcfb;
+  --setup-case: #f6f6f4;
+  --setup-hairline: color-mix(in srgb, var(--setup-ink) 16%, transparent);
+  --setup-muted: #505357;
+  width: min(494px, calc(100vw - 22px));
+  max-width: none;
+  max-height: calc(100dvh - 30px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  color: var(--setup-ink);
+  border-radius: 29px;
+  background:
+    linear-gradient(
+      155deg,
+      color-mix(in srgb, var(--setup-inverse) 97%, transparent),
+      color-mix(in srgb, var(--setup-case) 98%, transparent)
+    ),
+    var(--grain) 0 0 / 168px,
+    var(--setup-case);
+  border: 1px solid var(--setup-hairline);
+  box-shadow:
+    var(--polish),
+    0 32px 110px -24px #05060985;
+  scrollbar-width: thin;
+}
+:root[data-theme='dark'] #sheet.studio-setup {
+  --setup-ink: #f5f6f6;
+  --setup-inverse: #111315;
+  --setup-case: #202226;
+  --setup-muted: #c0c2c5;
+}
+#sheet.studio-setup::backdrop {
+  background: #090d133b;
+  backdrop-filter: blur(13px) saturate(0.75);
+  -webkit-backdrop-filter: blur(13px) saturate(0.75);
+}
+#sheet.studio-setup .sheet-head {
+  background: color-mix(in srgb, var(--setup-case) 82%, transparent);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  padding: 14px calc(var(--setup-pad) - 8px) 14px var(--setup-pad);
+  border: 0;
+}
+#sheet.studio-setup #sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+#sheet.studio-setup .brand {
+  font:
+    400 28px/1.05 'Agency Signature',
+    var(--sans);
+  color: var(--setup-ink);
+  letter-spacing: 0;
+  text-shadow: none;
+}
+.setup-caption {
+  color: var(--setup-muted);
+  font-size: 14px;
+  font-weight: 530;
+  letter-spacing: -0.01em;
+  padding-left: 13px;
+  border-left: 1px solid var(--setup-hairline);
+}
+#sheet.studio-setup .sheet-head .ib {
+  width: 38px;
+  min-height: 38px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--setup-ink) 5%, transparent);
+  color: var(--setup-ink);
+}
+#sheet.studio-setup .sheet-body {
+  padding: 8px var(--setup-pad) 17px;
+  background: none;
+}
+.setup-panel,
+.setup-fields,
+.setup-primary,
+#setup-login {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+.setup-primary {
+  gap: 10px;
+}
+.setup-primary small {
+  text-align: center;
+}
+.setup-fields:empty,
+#setup-login:empty,
+#setup-preview:empty,
+#setup-note:empty,
+.setup-foot [hidden] {
+  display: none;
+}
+#sheet.studio-setup .setup-title h3 {
+  font-size: clamp(25px, 5vw, 32px);
+  line-height: 1.09;
+  font-weight: 595;
+  letter-spacing: -0.046em;
+  margin: 1px 0 9px;
+  color: inherit;
+  outline: none;
+  scroll-margin-top: 90px;
+}
+.setup-title {
+  margin: 2px 0 6px;
+}
+#sheet.studio-setup p,
+#sheet.studio-setup small,
+#sheet.studio-setup .linkish {
+  color: var(--setup-muted);
+  line-height: 1.45;
+}
+#sheet.studio-setup p {
+  font-size: 15px;
+  margin: 0;
+}
+#sheet.studio-setup small {
+  font-size: 13px;
+}
+#sheet.studio-setup .field > span {
+  font-weight: 575;
+  color: var(--setup-ink);
+}
+#sheet.studio-setup :is(input, select) {
+  color: var(--setup-ink);
+  min-width: 0;
+  max-width: 100%;
+  background-color: var(--setup-inverse);
+  border-color: var(--setup-hairline);
+  text-overflow: ellipsis;
+}
+#sheet.studio-setup :is(input:not([type='checkbox']), select) {
+  min-height: 45px;
+}
+#sheet.studio-setup .btn {
+  min-height: 44px;
+  border-radius: 15px;
+  color: var(--setup-ink);
+  font-size: 14px;
+}
+#sheet.studio-setup .btn.solid {
+  color: var(--setup-inverse);
+  background: linear-gradient(
+    174deg,
+    color-mix(in srgb, var(--setup-ink) 90%, var(--setup-inverse)),
+    var(--setup-ink)
+  );
+  min-height: 49px;
+  font-weight: 615;
+  font-size: 15px;
+  letter-spacing: -0.012em;
+}
+#sheet.studio-setup .btn.solid:hover {
+  filter: contrast(0.9);
+}
+#sheet.studio-setup .linkish {
+  justify-self: start;
+  margin-left: -8px;
+  min-height: 42px;
+}
+.setup-inline,
+.setup-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.setup-inline .btn:last-child {
+  margin-left: auto;
+}
+.setup-list {
+  display: grid;
+}
+.setup-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+  padding: 14px 3px;
+  border-bottom: 1px solid var(--setup-hairline);
+  text-align: left;
+}
+.setup-row > span {
+  display: grid;
+  gap: 3px;
+}
+.setup-row strong {
+  font-size: 15px;
+  font-weight: 610;
+  letter-spacing: -0.016em;
+}
+.setup-row > svg:last-child {
+  color: var(--setup-muted);
+  transition: transform 0.18s ease;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .setup-row:hover > svg:last-child {
+    transform: translateX(3px);
+  }
+}
+.setup-foot {
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.setup-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.setup-progress i {
+  height: 5px;
+  width: 5px;
+  border-radius: 8px;
+  background: var(--setup-hairline);
+}
+[data-setup-step='1'] .setup-progress i:first-child,
+[data-setup-step='2'] .setup-progress i:nth-child(2),
+[data-setup-step='3'] .setup-progress i:last-child {
+  width: 18px;
+  background: var(--setup-ink);
+}
+#sheet.studio-setup #setup-note {
+  font-size: 14px;
+  margin: 14px 0 0;
+}
+#sheet.studio-setup #sheet-error {
+  margin-top: 0;
+}
+#setup-login code {
+  color: var(--setup-ink);
+  text-align: center;
+  font: 600 clamp(20px, 5vw, 29px) var(--mono);
+  padding: 24px 0;
+  letter-spacing: 0.12em;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.setup-facts {
+  display: grid;
+  margin: 0;
+}
+.setup-facts > div {
+  display: flex;
+  gap: 18px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--setup-hairline);
+}
+.setup-facts dt {
+  color: var(--setup-muted);
+  font-size: 14px;
+}
+.setup-facts dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 565;
+}
+.setup-mic,
+.setup-sample {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.setup-mic small {
+  grid-column: 1 / -1;
+}
+.setup-sample {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.setup-mic meter,
+#setup-preview audio {
+  width: 100%;
+  min-width: 0;
+}
+.setup-mic meter {
+  accent-color: var(--setup-ink);
+}
+.setup-share textarea {
+  font: 13px/1.45 var(--mono);
+  overflow-wrap: anywhere;
+  resize: none;
+}
+@media (max-width: 540px) {
+  #sheet.studio-setup {
+    border-radius: 23px;
+  }
+  #sheet.studio-setup :is(select, input:not([type='checkbox'])) {
+    font-size: 16px;
+  }
+  .setup-row {
+    gap: 11px;
+    padding-block: 12px;
+  }
+  .setup-inline {
+    gap: 7px;
+  }
+}
+@media (max-width: 370px) {
+  #sheet.studio-setup {
+    --setup-pad: 16px;
+  }
+  .setup-sample {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  #sheet.studio-setup .sheet-head {
+    background: var(--setup-case);
+  }
+}
+@media (forced-colors: active) {
+  #sheet.studio-setup :is(.btn, .setup-row, input, select, .ib) {
+    border: 1px solid ButtonText;
+  }
+}
+
+/* The scan is live but never holds the sheet open. Keep the connection
+   controls compact so the entire first choice fits a handheld viewport. */
+#setup-detected {
+  gap: 9px;
+}
+.setup-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#sheet.studio-setup .setup-summary .ib {
+  border: 1px solid var(--setup-hairline);
+  border-radius: 50%;
+  min-height: 38px;
+  width: 38px;
+}
+.setup-advanced > summary {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--setup-muted);
+  padding-block: 9px;
+}
+.setup-advanced .setup-row {
+  width: 100%;
+}
+#sheet.studio-setup .setup-account {
+  width: fit-content;
+  min-height: 34px;
+  display: inline-flex;
+  gap: 5px;
+}
+#setup-picked:empty {
+  display: none;
+}
+#setup-picked {
+  gap: 11px;
+}
+#sheet.studio-setup select {
+  width: 100%;
+}
+#setup-all-voices {
+  min-width: 0;
+}
+#setup-service .setup-sample small {
+  font-size: 14px;
+}
+@media (max-width: 540px) {
+  #sheet.studio-setup .setup-panel {
+    gap: 13px;
+  }
+  #sheet.studio-setup .setup-summary .ib {
+    width: 42px;
+    min-height: 42px;
+  }
+}
+
+/* The office window stays visible on first visit. A ready connection,
+   a new download and a signed-in account share the same space. */
+#sheet.studio-setup [hidden],
+#sheet.studio-setup :is(#setup-providers, #setup-voice-results):empty,
+#sheet.studio-setup[data-setup-stage='welcome'] .setup-progress,
+#sheet.studio-setup[data-setup-stage='away'] .setup-progress {
+  display: none;
+}
+#sheet.studio-setup :is(.setup-frame, .setup-list, .setup-row, #setup-providers, .setup-hosting) {
+  min-width: 0;
+}
+.setup-view {
+  height: clamp(68px, 12dvh, 110px);
+  border-radius: 17px;
+  background: url('./Coast.webp') right 54% / 168% auto no-repeat;
+  box-shadow:
+    inset 0 0 0 1px #10171a24,
+    inset 0 4px 18px #10171a12;
+  margin: 0 -6px 3px;
+}
+:root[data-theme='dark'] .setup-view {
+  background-image: url('./Coast-night.webp');
+}
+#sheet.studio-setup[data-setup-stage='welcome'] .setup-title,
+#sheet.studio-setup #setup-greeting {
+  margin: 0;
+}
+.setup-start,
+.setup-match,
+.setup-permission {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  overflow-wrap: anywhere;
+}
+.setup-permission {
+  padding: 14px;
+  border: 1px solid var(--setup-hairline);
+  border-radius: 16px;
+}
+.setup-match {
+  gap: 6px;
+}
+.setup-match strong,
+.setup-voice-label,
+.setup-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.setup-match strong {
+  font-size: 15px;
+  font-weight: 590;
+}
+.setup-match svg,
+.setup-voice-label svg,
+.setup-search svg {
+  flex-shrink: 0;
+  color: var(--teal);
+}
+.setup-start progress {
+  width: 100%;
+  height: 9px;
+  border: none;
+  accent-color: var(--teal);
+  background: var(--setup-hairline);
+  overflow: hidden;
+  border-radius: 9px;
+}
+.setup-start progress::-webkit-progress-bar {
+  background: var(--setup-hairline);
+}
+.setup-start progress::-webkit-progress-value {
+  background: var(--teal);
+  border-radius: 9px;
+}
+#setup-account .btn {
+  width: 100%;
+  margin-bottom: 4px;
+}
+.setup-picker {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 18px;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+  gap: 15px;
+  padding: 0 3px;
+  border-bottom: 1px solid var(--setup-hairline);
+  cursor: pointer;
+}
+.setup-picker > svg,
+.setup-picker > select {
+  grid-row: 1;
+}
+.setup-picker svg {
+  pointer-events: none;
+  z-index: 1;
+}
+.setup-picker svg:first-child {
+  grid-column: 1;
+}
+.setup-picker svg:last-child {
+  grid-column: 3;
+  color: var(--setup-muted);
+}
+#sheet.studio-setup .setup-picker select {
+  grid-column: 1 / -1;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  min-height: 52px;
+  padding: 0 28px 0 35px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.016em;
+  cursor: pointer;
+}
+#sheet.studio-setup .setup-picker select:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.setup-model-picker {
+  border: 1px solid var(--setup-hairline);
+  padding: 0 13px;
+  background: var(--setup-inverse);
+  border-radius: 14px;
+}
+#sheet.studio-setup .setup-model-picker select {
+  min-height: 44px;
+  font-size: 14px;
+  padding-left: 28px;
+}
+.setup-alternative > summary,
+.host-more > summary {
+  padding-block: 8px;
+  color: var(--setup-muted, var(--muted));
+  font-weight: 550;
+  font-size: 14px;
+}
+.setup-alternative[open] > summary,
+.host-more[open] > summary {
+  margin-bottom: 6px;
+}
+#sheet.studio-setup .setup-row {
+  overflow-wrap: anywhere;
+}
+#sheet.studio-setup[data-setup-stage='welcome'] .setup-foot {
+  margin-top: 0;
+}
+#sheet.studio-setup[data-setup-stage='welcome'] .setup-panel {
+  gap: 13px;
+}
+#sheet.studio-setup .setup-advanced > .setup-fields {
+  padding-top: 6px;
+}
+.hosting-guide,
+.host-intro,
+.host-step,
+.host-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.host-intro h2 {
+  font-size: clamp(22px, 5vw, 28px);
+  line-height: 1.12;
+  margin: 0;
+  outline: none;
+}
+.host-intro,
+.host-step {
+  gap: 9px;
+}
+.host-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-block: 4px;
+}
+.host-modes button {
+  display: grid;
+  margin: 0;
+  padding: 14px 11px;
+  gap: 9px;
+  border-radius: 14px;
+  border: 1px solid var(--setup-hairline, var(--line));
+  font-size: 14px;
+  font-weight: 580;
+}
+.host-modes button[aria-pressed='true'] {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 7%, transparent);
+}
+.hosting-guide :is(ol, ul) {
+  margin: 0;
+  padding-inline-start: 22px;
+}
+.hosting-guide li + li {
+  margin-top: 7px;
+}
+.hosting-guide textarea {
+  width: 100%;
+  font: 13px/1.5 var(--mono);
+}
+.hosting-guide .stack:empty,
+#hosting-error:empty {
+  display: none;
+}
+@media (max-width: 540px) {
+  #sheet.studio-setup .setup-picker select {
+    min-height: 47px;
+    font-size: 16px;
+    padding-left: 31px;
+  }
+  #sheet.studio-setup .setup-model-picker select {
+    min-height: 44px;
+    padding-left: 25px;
+  }
+  .setup-start {
+    gap: 9px;
+  }
+}
+@media (max-height: 680px) {
+  .setup-view {
+    height: 56px;
+    margin-bottom: 0;
+  }
+  #sheet.studio-setup[data-setup-stage='welcome'] .setup-panel {
+    gap: 10px;
+  }
+}
+#sheet.studio-setup[data-setup-stage='contacts'] .setup-progress,
+#contact-setup-error:empty {
+  display: none;
+}
+#sheet.studio-setup .setup-contact-form :is(.cols, .field) {
+  min-width: 0;
+}
+@media (max-height: 860px) {
+  #sheet.studio-setup[data-setup-stage='welcome'] .setup-row {
+    padding-block: 9px;
+  }
+  #sheet.studio-setup[data-setup-stage='welcome'] .setup-panel {
+    gap: 10px;
+  }
+}
