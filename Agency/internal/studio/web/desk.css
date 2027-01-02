@@ -2143,3 +2143,92 @@ dialog::backdrop {
     animation: none;
   }
 }
+
+.readout .media-key {
+  min-height: 36px;
+  color: var(--hardware);
+  font-weight: 560;
+  font-size: 13px;
+  white-space: normal;
+  padding: 4px 3px;
+}
+.media-panel .media-preview:empty,
+.media-panel #media-status:empty,
+.media-panel [hidden] {
+  display: none;
+}
+.media-panel .media-preview img {
+  display: block;
+  object-fit: contain;
+  border-radius: 12px;
+  max-height: 26dvh;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.media-panel audio,
+.media-panel input[type='file'] {
+  width: 100%;
+  min-width: 0;
+}
+.media-panel textarea {
+  scroll-margin-top: 88px;
+}
+
+.repeat-work .repeat-summary {
+  display: grid;
+  gap: 4px;
+}
+.repeat-work p,
+.repeat-work small {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.repeat-work .repeat-time[hidden] {
+  display: none;
+}
+.repeat-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+#main.page-job .job.personal-job {
+  display: flex;
+  flex-direction: column;
+  max-width: 900px;
+  margin: 0 auto;
+}
+.job.personal-job .job-meta {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.personal-answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: clamp(18px, 3.2vw, 34px);
+  border-radius: 23px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.personal-answer h2 {
+  margin: 0;
+}
+#personal-result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  font-size: clamp(17px, 1.4vw, 19px);
+  line-height: 1.65;
+  max-width: 70ch;
+}
+.answer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}

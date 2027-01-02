@@ -34,7 +34,7 @@ if [[ "$2" == mobile ]]; then
     fi
     test -s "$libdir/libagencyoffice.a"
     mobileFlags+=("SWIFT_OBJC_BRIDGING_HEADER=Scripts/AgencyMobile.h" 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) AGENCY_EMBEDDED'
-        "LIBRARY_SEARCH_PATHS=\"$libdir\"" 'OTHER_LDFLAGS=$(inherited) -lagencyoffice -framework Security -framework CoreFoundation -framework SystemConfiguration -lresolv')
+        "LIBRARY_SEARCH_PATHS=\"$libdir\"" 'OTHER_LDFLAGS=$(inherited) -lagencyoffice -lc++ -framework Security -framework CoreFoundation -framework SystemConfiguration -lresolv')
 fi
 xcodebuild -project Agency.xcodeproj -scheme "$scheme" -configuration Release \
     -destination "$destination" -derivedDataPath "$out/derived-$2" -jobs 1 \

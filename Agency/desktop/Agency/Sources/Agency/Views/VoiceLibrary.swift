@@ -76,6 +76,7 @@ struct ProviderPage: View {
     @State private var prefs: SpeechSettings?
     @State private var options = SpeechOptions()
     @State private var apiKey = ""
+    @State private var lookup = SetupLookup<SetupVoiceCatalog>()
     @State private var collection: [SpeakerChoice] = []
     @State private var query = ""
     @State private var cursor = ""
@@ -101,24 +102,25 @@ struct ProviderPage: View {
                 Section {
                     Text(provider.detail)
                     if providerID != "local" && studio.owner {
-                        SecureField("New API key",text:$apiKey).rawInput()
-                        Button("Connect") { Task { await connect(apiKey);apiKey = "" } }.disabled(apiKey.trimmed.isEmpty || busy)
-                        if provider.configured { Button("Remove saved key",role:.destructive) { removeKey = true } }
+                        account(provider)
                     }
                 } header: { Text(provider.name) }
-                if provider.ready && provider.tts {
+                if provider.ready && provider.tts && apiKey.trimmed.isEmpty && (providerID == "local" || !studio.state.localOnly) {
                     if studio.owner { tuning(provider) }
                     Section {
                         TextField("Voice or language",text:$query)
                         Toggle("Favorites only",isOn:$favoritesOnly)
                         if providerID == "fish" { Toggle("Search public library",isOn:$publicLibrary) }
-                        Button("Load voices",systemImage:"magnifyingglass") { Task { await loadPage("") } }.disabled(busy)
+                        Button("Refresh voices",systemImage:"arrow.clockwise") {
+                            if supportsLookup && !publicLibrary { inspectKey() }
+                            else { Task { await loadPage("") } }
+                        }.disabled(busy || lookup.loading)
                         if provider.design && studio.owner {
                             Button("Design a voice",systemImage:"waveform.badge.plus") { creating = true }
                         }
                         if busy { ProgressView() }
                     } footer: {
-                        Text("Tap Load voices to contact this provider. Previews use available samples. No automatic paid synthesis.")
+                        Text("Previews play existing samples. Generating a new voice requires confirmation.")
                     }
                     if !collection.isEmpty {
                         Section("Voices") {
@@ -127,20 +129,22 @@ struct ProviderPage: View {
                             Button("Stop playback") { playback.stop() }
                         }
                     }
-                } else {
-                    Text(provider.configured ? "Review local-only routing on the host to use this service." : "Configure this service on the host first.")
+                } else if !studio.owner {
+                    Text("The office owner can connect this service.")
                 }
             }
         }
         .formStyle(.grouped).navigationTitle(provider?.name ?? "Voice library").inlineTitle()
-        .task {
-            do {
-                prefs = try await studio.api?.voiceSettings()
-                options = prefs?.options[providerID] ?? SpeechOptions()
-                if providerID == "local", provider?.tts == true { await loadPage("") }
-            } catch { if !Task.isCancelled { errorText = error.localizedDescription } }
+        .task { await loadAccount() }
+        .onChange(of:studio.state.localOnly) {
+            if studio.state.localOnly && providerID != "local" {
+                lookup.clear()
+                apiKey = ""
+                collection = []
+                playback.stop()
+            }
         }
-        .onDisappear { playback.stop();apiKey = "" }
+        .onDisappear { playback.stop(); lookup.clear(); apiKey = "" }
         .confirmationDialog("Remove the host’s saved key?",isPresented:$removeKey) {
             Button("Remove",role:.destructive) { Task { await connect("") } }
         }
@@ -149,10 +153,99 @@ struct ProviderPage: View {
         }
         .sheet(isPresented:$creating) { VoiceDesign(provider:providerID).editorSheet() }
     }
+    @ViewBuilder private func account(_ provider: SpeechProvider) -> some View {
+        if studio.state.localOnly {
+            Text("Allow online services to check your voice account. Generating audio can use credits.")
+            Button("Allow online services") {
+                Task {
+                    guard await studio.submit(.init(action:"localOnly",enabled:false)) != nil else { return }
+                    await loadAccount()
+                }
+            }.disabled(!studio.canSubmit)
+        } else {
+            SecureField("\(provider.name) API key",text:Binding(get:{apiKey},set:editKey)).rawInput()
+                .privacySensitive().disabled(busy)
+            if supportsLookup {
+                Text("Pasting a key checks available voices and speech models. Connect to save it with this office.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                if lookup.loading { ProgressView("Checking the account…") }
+                if let problem = lookup.problem {
+                    Text(problem).foregroundStyle(.secondary)
+                    Button("Try again") { inspectKey() }
+                }
+                if let detail = lookup.result?.detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+                if let result = lookup.result, !apiKey.trimmed.isEmpty {
+                    DisclosureGroup("\(result.voices.count) voices") {
+                        ForEach(result.voices) { item in Text(item.name).privacySensitive() }
+                    }
+                    DisclosureGroup("\(result.models.count) speech models") {
+                        ForEach(result.models,id:\.self) { Text($0) }
+                    }
+                }
+            }
+            if !apiKey.trimmed.isEmpty {
+                Button(provider.configured ? "Replace saved key" : "Connect") {
+                    let key = apiKey
+                    Task { await connect(key) }
+                }.disabled(busy || !validKey || supportsLookup && lookup.result == nil)
+            }
+        }
+        if provider.configured { Button("Remove saved key",role:.destructive) { removeKey = true } }
+    }
+
+    private var supportsLookup: Bool { SetupVoiceCatalog.supports(providerID) }
+    private var validKey: Bool {
+        let value = apiKey.trimmed
+        return !value.isEmpty && !value.hasPrefix("abl_") && value.utf8.count <= 8192 &&
+            !value.contains(where:{ $0.isNewline || $0 == "\0" })
+    }
+    private func editKey(_ input: String) {
+        guard !busy, apiKey != input else { return }
+        apiKey = input
+        lookup.clear()
+        errorText = nil
+        if !input.trimmed.isEmpty && !validKey {
+            errorText = "Paste one key for the selected voice account."
+            return
+        }
+        inspectKey()
+    }
+    private func inspectKey() {
+        guard studio.owner, !studio.state.localOnly, supportsLookup,
+              validKey || apiKey.trimmed.isEmpty && provider?.ready == true,
+              let api = studio.api else { return }
+        let secret = apiKey.trimmed, office = studio.zone
+        lookup.load(after:secret.isEmpty ? .zero : .milliseconds(400),
+                    failure:"Couldn’t load voices. Check the key and try again.") {
+            guard studio.zone == office, !studio.state.localOnly else { throw CancellationError() }
+            let result = try await api.voiceCatalog(provider:providerID,secret:secret)
+            guard studio.zone == office, !studio.state.localOnly, secret == apiKey.trimmed else { throw CancellationError() }
+            return result
+        } apply: { result in
+            if secret.isEmpty { useCatalog(result) }
+        }
+    }
+    private func useCatalog(_ result: SetupVoiceCatalog) {
+        collection = result.voices
+        cursor = ""
+        if !result.models.contains(options.model ?? "") { options.model = result.models.first }
+    }
+    private func loadAccount() async {
+        let zone = studio.zone
+        do {
+            let answer = try await studio.api?.voiceSettings()
+            guard studio.zone == zone, !Task.isCancelled else { return }
+            prefs = answer
+            options = answer?.options[providerID] ?? SpeechOptions()
+            if providerID == "local", provider?.tts == true { await loadPage("") }
+            else if provider?.ready == true && supportsLookup { inspectKey() }
+        } catch { if !Task.isCancelled { errorText = "Couldn’t load voice settings." } }
+    }
+
     private func tuning(_ provider: SpeechProvider) -> some View {
         DisclosureGroup("Voice controls") {
             Picker("Voice model",selection:Binding(get:{options.model ?? ""},set:{options.model = $0})) {
-                ForEach(provider.models,id:\.self) { Text($0).tag($0) }
+                ForEach(lookup.result?.models ?? provider.models,id:\.self) { Text($0).tag($0) }
             }
             if provider.id != "openai" { slider("Speed",field:\.speed,base:1,range:0.8...1.2) }
             if provider.id == "elevenlabs" {
@@ -195,15 +288,26 @@ struct ProviderPage: View {
     }
 
     private func connect(_ key: String) async {
+        guard !busy, let api = studio.api, studio.owner,
+              key.isEmpty || key == apiKey && validKey && !studio.state.localOnly && (!supportsLookup || lookup.result != nil) else { return }
+        let zone = studio.zone
+        let verified = lookup.result
         errorText = nil
         busy = true
         defer { busy = false }
         do {
             let body = try JSONEncoder().encode(["provider":providerID,"key":key.trimmed])
-            prefs = try await studio.api?.fetch("voice/key",body:body)
-            collection.removeAll()
+            let answer: SpeechSettings = try await api.fetch("voice/key",body:body)
+            guard zone == studio.zone, !Task.isCancelled else { return }
+            prefs = answer
+            options = answer.options[providerID] ?? SpeechOptions()
+            apiKey = ""
             cursor = ""
-        } catch { errorText = error.localizedDescription }
+            collection.removeAll()
+            if key.isEmpty { lookup.clear() }
+            else if let verified { useCatalog(verified); inspectKey() }
+            else if provider?.ready == true { await loadPage("") }
+        } catch { errorText = "Couldn’t update the voice account. Check the connection and try again." }
     }
     private func apply(_ update: SpeechUpdate) async {
         errorText = nil

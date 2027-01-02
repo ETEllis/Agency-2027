@@ -159,7 +159,7 @@ func (s *Service) listen(w http.ResponseWriter, r *http.Request) {
 		provider = s.preferencesFor(r.Context()).STT
 	}
 	if provider == "local" {
-		if !whisperAvailable() {
+		if !whisperAvailable() && !s.hasLocalSpeech() {
 			fail(w, 503, "host speech recognition unavailable")
 			return
 		}

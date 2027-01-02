@@ -60,38 +60,7 @@ func (s *deviceLinks) close() {
 	s.mu.Unlock()
 }
 
-func localAddress() (net.IP, error) {
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return nil, err
-	}
-	var best net.IP
-	for _, i := range interfaces {
-		if i.Flags&net.FlagUp == 0 || i.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
-			continue
-		}
-		if strings.HasPrefix(i.Name, "utun") || strings.HasPrefix(i.Name, "bridge") || strings.HasPrefix(i.Name, "docker") {
-			continue
-		}
-		addrs, _ := i.Addrs()
-		for _, addr := range addrs {
-			ip, _, _ := net.ParseCIDR(addr.String())
-			if ip = ip.To4(); ip == nil || !ip.IsPrivate() {
-				continue
-			}
-			if strings.HasPrefix(i.Name, "en") || strings.HasPrefix(i.Name, "wlan") {
-				return ip, nil
-			}
-			if best == nil {
-				best = ip
-			}
-		}
-	}
-	if best == nil {
-		return nil, errors.New("Connect both devices to the same Wi-Fi, then try again.")
-	}
-	return best, nil
-}
+func localAddress() (net.IP, error) { return preferredAddress("") }
 
 func newLinkIdentity(ip net.IP) (linkIdentity, error) {
 	var saved linkIdentity
@@ -216,8 +185,15 @@ func (o *Office) attachLinks(handler http.Handler) {
 	// A local-network socket is opt-in. Relaunch reuses the same key and port
 	// only after a device actually redeemed an invitation.
 	if _, err := os.Stat(filepath.Join(o.dir, "paired-network.json")); err == nil && o.hasLinkedOwner() {
-		if ip, err := localAddress(); err == nil {
-			_, _, _ = o.bindLinks(ip, false)
+		var saved linkIdentity
+		info, err := os.ReadFile(filepath.Join(o.dir, "paired-network.json"))
+		if err == nil && json.Unmarshal(info, &saved) == nil {
+			for _, n := range activeNetworks() {
+				if n.ip.String() == saved.Address {
+					_, _, _ = o.bindLinks(n.ip, false)
+					break
+				}
+			}
 		}
 	}
 }
@@ -252,15 +228,32 @@ func (o *Office) issueLink(dev Device, name, origin, pin string) (invitation, ti
 
 func (o *Office) setupInvite(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name string `json:"name"`
+		Name    string `json:"name"`
+		Network string `json:"network"`
 	}
 	if err := decodeBody(w, r, &body); err != nil {
 		fail(w, 400, err.Error())
 		return
 	}
-	ip, err := localAddress()
+	if body.Network == "public" {
+		u, e := url.Parse(os.Getenv("AGENCY_PUBLIC_URL"))
+		if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Port() != "" || u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "" ||
+			!(nativeOwner(o, r) || secureOrigin(r) && strings.EqualFold(r.Host, u.Host)) {
+			fail(w, 403, "Open this office on its registered HTTPS address or its own host.")
+			return
+		}
+		origin := "https://" + u.Host
+		inv, until := o.issueLink(requestDevice(r.Context()), body.Name, origin, "")
+		jsonOut(w, 200, payload{"webLink": origin + "/#pair=" + inv.Ticket, "expires": until.UTC().Format(time.RFC3339)})
+		return
+	}
+	if body.Network != "" && body.Network != "private" && body.Network != "vpn" && body.Network != "lan" {
+		fail(w, 400, "Choose a private network.")
+		return
+	}
+	ip, err := preferredAddress(body.Network)
 	if err != nil {
-		fail(w, 400, "Connect both devices to the same Wi-Fi, then try again.")
+		fail(w, 400, "Check that both devices have joined the selected Wi-Fi or private network, then try again.")
 		return
 	}
 	origin, pin, err := o.bindLinks(ip, true)

@@ -17,9 +17,10 @@ import (
 	"time"
 )
 
-// Codex owns the sign-in session. The app server handles the browser exchange.
-// Agency never imports a ChatGPT access token, auth file, email or password.
+// A saved Codex sign-in stays with the CLI. Native browser sessions are
+// issued directly to Agency and never shared with the calling client.
 type accountInfo struct {
+	Browser   bool   `json:"browser,omitempty"`
 	Available bool   `json:"available"`
 	SignedIn  bool   `json:"signedIn"`
 	Method    string `json:"method"`
@@ -258,9 +259,17 @@ func (o *Office) beginLogin(session string, devID string, previous accountInfo) 
 }
 
 func (o *Office) setupState(w http.ResponseWriter, r *http.Request) {
+	if r.Context().Err() != nil {
+		fail(w, 408, "This request expired. Try again.")
+		return
+	}
 	session := digest([]byte(bearer(r)))
 	dev := requestDevice(r.Context())
-	state, live := o.login.snapshot(session)
+	sameHost := directClient(r)
+	state, live := o.chat.observe(session, sameHost)
+	if !live && !o.hasChatRegistration() {
+		state, live = o.login.snapshot(session)
+	}
 	if r.Method == http.MethodPost {
 		var body struct {
 			Action string `json:"action"`
@@ -271,16 +280,66 @@ func (o *Office) setupState(w http.ResponseWriter, r *http.Request) {
 		}
 		switch body.Action {
 		case "cancel":
-			if !o.login.reset(session) {
+			if (!sameHost && state.Browser) || !o.login.reset(session) || (sameHost && !o.chat.cancel(session)) {
 				fail(w, 409, "Sign-in belongs to a different device.")
 				return
 			}
 			live = false
+		case "logout":
+			if !sameHost || !o.chat.cancel(session) {
+				fail(w, 403, "Use the device where you signed in.")
+				return
+			}
+			if !o.hasChatRegistration() {
+				fail(w, 409, "There is no saved ChatGPT browser session on this device.")
+				return
+			}
+			confirmed, err := o.endChat(r.Context())
+			if errors.Is(err, conflict) {
+				fail(w, 409, "Finish the current sign-in or sign-out first.")
+				return
+			}
+			if err != nil {
+				fail(w, 503, "Unlock the credential store to finish signing out.")
+				return
+			}
+			state = o.chatStatus(r.Context(), sameHost)
+			live = true
+			if !confirmed {
+				state.Message = "Signed out here. Check the connection in ChatGPT Settings to confirm remote revocation."
+			}
 		case "start":
-			previous := loginStatus(r.Context())
+			if o.localOnly() {
+				fail(w, 403, "Allow hosted services to use ChatGPT.")
+				return
+			}
+			if !sameHost && state.Browser {
+				fail(w, 403, "Continue on the device where your office is running.")
+				return
+			}
+			previous := o.chatStatus(r.Context(), sameHost)
 			if previous.State == "failed" {
 				fail(w, 503, previous.Message)
 				return
+			}
+			if previous.Browser {
+				if !sameHost {
+					fail(w, 403, "Continue on the device where your office is running.")
+					return
+				}
+				if previous.SignedIn {
+					state = previous
+					live = true
+					break
+				}
+				login, err := o.startChat(session)
+				if err != nil {
+					fail(w, 409, err.Error())
+					return
+				}
+				state = login
+				live = true
+				break
 			}
 			var err error
 			state, err = o.beginLogin(session, dev.ID, previous)
@@ -290,12 +349,12 @@ func (o *Office) setupState(w http.ResponseWriter, r *http.Request) {
 			}
 			live = true
 		default:
-			fail(w, 400, "Choose start or cancel.")
+			fail(w, 400, "Choose start, cancel or logout.")
 			return
 		}
 	}
 	if !live {
-		state = loginStatus(r.Context())
+		state = o.chatStatus(r.Context(), sameHost)
 	}
 	if _, ok := o.authorize(bearer(r), false); !ok {
 		fail(w, 401, denied.Error())
@@ -305,7 +364,7 @@ func (o *Office) setupState(w http.ResponseWriter, r *http.Request) {
 	id := o.d.DefaultModel
 	local := o.d.LocalOnly
 	profile := o.d.profile(id)
-	configured := profile != nil && profile.Ready && (!local || profile.Local)
+	configured := profile != nil && profile.Ready && (!local || profile.Local) && (!profile.BrowserLogin || state.Browser && state.SignedIn)
 	o.mu.RUnlock()
 	jsonOut(w, 200, payload{"codex": state, "defaultModel": first(id, "local"), "configured": configured, "localOnly": local})
 }
@@ -330,6 +389,12 @@ func (o *Office) setupRoutes(m *http.ServeMux, voice http.Handler) {
 		}
 		jsonOut(w, 200, payload{"ticket": o.bootstrapFor(requestDevice(r.Context()).ID)})
 	}))
+	m.HandleFunc("GET /api/setup/network", owner(o.networkStatus))
+	m.HandleFunc("POST /api/setup/host", owner(o.hostGuide))
+	m.HandleFunc("POST /api/setup/understand", owner(o.understand))
+	m.HandleFunc("GET /api/setup/starter", owner(o.starterHandler(voice)))
+	m.HandleFunc("POST /api/setup/starter", owner(o.starterHandler(voice)))
+	m.HandleFunc("POST /api/setup/device-model", owner(o.registerDeviceModel(voice)))
 	m.HandleFunc("GET /api/setup/scan", owner(o.scanHandler(voice)))
 	m.HandleFunc("GET /api/setup", owner(o.setupState))
 	m.HandleFunc("POST /api/setup/login", owner(o.setupState))

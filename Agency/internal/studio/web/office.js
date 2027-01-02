@@ -26,6 +26,8 @@ import {
 } from './ui.js';
 import { conflicts, executionDetails } from './continuity.js';
 import { attachmentButton, canAttach } from './attachments.js';
+import { repeatable, timing } from './repeat.js';
+import { mediaButton } from './local-media.js';
 import { pairMark, tracePanel, traceFeed } from './trace.js';
 
 export const nav = [
@@ -232,6 +234,7 @@ export function composer(s, draft) {
         <textarea id="brief" name="brief" rows="3" required placeholder="${prompts[p?.id] || 'What do you need?'}" maxlength="32000" aria-describedby="brief-tip">${draft.brief}</textarea>
         <div class="readout">
           ${p?.id === 'checkout' ? h`<span class="fixture-label">${icon('code', 17)}Local test · no model</span>` : h`<label class="model-choice" title="Select model">${icon('model', 16)}<span class="sr">Model profile</span><select name="model">${options(profileOptions(s), draft.model)}</select>${icon('down', 13)}</label>`}
+          ${p?.id !== 'checkout' && mediaButton(s, draft.model)}
           ${canAttach(draft.preset) && h`<div class="attach-row">${attachmentButton(draft.files)}</div>`}
           ${model && p?.id !== 'checkout' ? ib('testProfile', 'Test model', 'refresh', model.id, 'test-profile') : !model && p?.id !== 'checkout' && h`<a class="link" href="#settings=models">Connect a model</a>`}
         </div>
@@ -520,8 +523,15 @@ export function schedules(s) {
         ? h`<div class="rows">${s.schedules.map(
             (sc) => h`<div class="schedule-row">${icon('calendar', 21)}<div>
       <b>${sc.name}</b>${status(sc.paused ? 'paused' : 'enabled')}
-      <p>${sc.brief}</p><small>${sc.trigger || 'Timed'} · ${sc.zone} · ${sc.at ? stamp(sc.at) : 'On trigger'}${sc.interval ? ' · every ' + sc.interval + 's' : ''}</small></div>
-      <div class="actions">${btn('wake', 'Wake', 'play', sc.id)}${ib('toggleSchedule', sc.paused ? 'Resume' : 'Pause', sc.paused ? 'clock' : 'pause', sc.id)}${ib('schedule', 'Edit', 'edit', sc.id)}</div>
+      <p>${sc.brief}</p><small>${sc.sourceJob
+        ? timing(sc)
+        : h`${sc.trigger || 'Timed'} · ${sc.zone} · ${sc.at ? stamp(sc.at) : 'On trigger'}${sc.interval ? ' · every ' + sc.interval + 's' : ''}`}</small>
+      ${sc.sourceJob && h`<div class="repeat-links">
+        <a class="link" href="${fragment('job', sc.sourceJob, { view: 'output' })}">Original work</a>
+        <a class="link" href="${fragment('room', sc.room)}">${byID(s.rooms, sc.room)?.name || 'Room'}</a>
+        ${sc.lastJob && h`<a class="link" href="${fragment('job', sc.lastJob)}">Latest run</a>`}
+      </div>`}</div>
+      <div class="actions">${!sc.paused && btn('wake', 'Run now', 'play', sc.id)}${ib('toggleSchedule', sc.paused ? 'Resume' : 'Pause', sc.paused ? 'clock' : 'pause', sc.id)}${ib('schedule', 'Edit', 'edit', sc.id)}</div>
     </div>`,
           )}</div>`
         : empty(
@@ -538,16 +548,41 @@ export function schedules(s) {
     )}</section>`;
 }
 
-export function jobView(s, j, view, playback) {
+export function personalResult(job, team) {
+  return Boolean(job?.status === 'done' && job.result?.trim() && ['director', 'solo'].includes(job.preset) &&
+    team?.roles?.flatMap((role) => role.partners || []).length === 1);
+}
+
+function answerPanel(s, job) {
+  return h`<section class="personal-answer">
+    <div class="between"><h2>Your answer</h2>${btn('copyResult', 'Copy', 'copy', job.id)}</div>
+    <div class="prose" id="personal-result">${job.result}</div>
+    <div class="answer-links">
+      <a href="${fragment('job', job.id, { view: 'team' })}" class="link">${icon('graph', 16)} How it happened</a>
+      ${byID(s.rooms, job.room) && h`<a href="${fragment('room', job.room)}" class="link">${icon('room', 16)} Open room</a>`}
+    </div>
+    ${job.artifacts?.length > 0 && h`<details class="advanced"><summary>${count(job.artifacts.length, 'file')}</summary>
+      <div class="filelist">${job.artifacts.map(artifact)}</div></details>`}
+    <details class="advanced"><summary>Work details</summary>
+      <div class="stack">${executionDetails(s, job)}
+        <small>${stamp(job.updated)} · ${job.spent?.toLocaleString() || 0} tokens</small>
+        ${btn('saveTeam', 'Use this team', 'team', job.id)}
+      </div>
+    </details>
+  </section>`;
+}
+
+export function jobView(s, j, view, playback, answer = false) {
   const profile = byID(s.profiles, j.model),
     r = byID(s.rooms, j.room);
   const decisions = s.decisions.filter((d) => d.job === j.id && d.status === 'pending');
   const completed = s.jobs.filter((x) => x.preset === j.preset && x.status === 'done');
-  const stage = ['team', 'time', 'together', 'room', 'output'].includes(view) ? view : 'team';
+  const stage = answer ? 'output' : ['team', 'time', 'together', 'room', 'output'].includes(view) ? view : 'team';
   const controls = h`<div class="actions">
     ${isActive(j) && j.status !== 'waiting' && ib(j.status === 'paused' ? 'resume' : 'pause', j.status === 'paused' ? 'Resume' : 'Pause', j.status === 'paused' ? 'play' : 'pause', j.id, 'outline')}
     ${['failed', 'cancelled'].includes(j.status) && btn('retry', 'Retry', 'refresh', j.id)}
     ${['done', 'cancelled'].includes(j.status) ? btn('branch', 'Branch', 'branch', j.id) : btn('revise', 'Revise', 'edit', j.id)}
+    ${repeatable(s, j) && btn('repeat', s.schedules.some((x) => x.sourceJob === j.id) ? 'Manage schedule' : 'Keep doing this', 'calendar', j.id)}
     ${ib('talk', 'Talk to the Director', 'phone', j.room, 'mic')}
     ${ib('jobTools', 'More actions', 'cog', j.id, 'outline')}
   </div>`;
@@ -559,16 +594,21 @@ export function jobView(s, j, view, playback) {
     ['output', 'Output', 'file'],
   ];
   const branch = byID(s.jobs, j.parent);
-  return h`<div class="job" data-stage="${stage}">
+  const wake = s.me.owner && s.events.find((event) => event.job === j.id && event.kind === 'wake' && event.cause);
+  const contact = wake && byID(s.events, wake.cause);
+  return h`<div class="job${answer ? ' personal-job' : ''}" data-stage="${stage}">
     <div class="between job-title"><h1>${titleOf(j)}</h1>${controls}</div>
     <div class="job-meta"><div class="outcome">${status(j.status)}<span class="progress-mini"><progress max="100" value="${clamp(j.progress, 0, 100)}" aria-label="Run progress"></progress> <span class="number">${j.progress}%</span></span></div><span id="reviewing" hidden></span>
       ${btn('brief', 'Brief · v' + j.revision, 'file', j.id, 'linkish')}${j.preset !== 'checkout' && (['done', 'cancelled'].includes(j.status) ? h`<span>${profile?.name || j.model}</span>` : btn('switch', profile?.name || j.model || 'Model', 'swap', j.id, 'linkish'))}
+      ${contact?.kind === 'contact.verified' && contact.room === j.room && contact.cause &&
+        h`<a class="link" href="${fragment('settings', 'contacts', { receipt: contact.cause })}">${icon('room', 15)} Review private message</a>`}
+      ${j.source?.startsWith('schedule/') && h`<a class="link" href="#schedules">${icon('calendar', 15)} Schedules</a>`}
       ${branch && h`<a class="link" href="${fragment('job', branch.id)}">${icon('branch', 15)} Parent run</a>`}
     </div>
     ${conflicts(s, j.id)}${decisions.length > 0 && decisionRows(s, decisions)}
-    <div class="worknav"><nav class="tabs" aria-label="Run views">${tabs.map(([id, label, ic]) => h`<a class="show-${id}" href="${fragment('job', j.id, { view: id })}" ${stage === id && h`aria-current="page"`}>${icon(ic, 17)} ${label}${id === 'output' && j.artifacts?.length > 0 && h`<small>${j.artifacts.length}</small>`}</a>`)}</nav>
-      ${btn('saveTeam', 'Use this team', 'team', j.id, 'linkish')}</div>
-    <div id="runpanel">${stage === 'room' ? (r ? roomView(s, r, j) : empty('room', 'Room unavailable', 'Check this device’s permissions.')) : stage === 'output' ? output(s, j, completed) : tracePanel(s, j, stage, playback)}</div>
+    ${!answer && h`<div class="worknav"><nav class="tabs" aria-label="Run views">${tabs.map(([id, label, ic]) => h`<a class="show-${id}" href="${fragment('job', j.id, { view: id })}" ${stage === id && h`aria-current="page"`}>${icon(ic, 17)} ${label}${id === 'output' && j.artifacts?.length > 0 && h`<small>${j.artifacts.length}</small>`}</a>`)}</nav>
+      ${btn('saveTeam', 'Use this team', 'team', j.id, 'linkish')}</div>`}
+    <div id="runpanel">${answer ? answerPanel(s, j) : stage === 'room' ? (r ? roomView(s, r, j) : empty('room', 'Room unavailable', 'Check this device’s permissions.')) : stage === 'output' ? output(s, j, completed) : tracePanel(s, j, stage, playback)}</div>
   </div>`;
 }
 function output(s, j, completed) {

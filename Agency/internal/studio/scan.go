@@ -29,6 +29,7 @@ var providerDirectory = []directoryEntry{
 	{"responses", "OpenAI API", "responses", "", "OPENAI_API_KEY", "https://platform.openai.com/api-keys"},
 	{"anthropic", "Anthropic", "anthropic", "", "ANTHROPIC_API_KEY", "https://platform.claude.com/settings/keys"},
 	{"gemini", "Google Gemini", "gemini", "", "GEMINI_API_KEY", "https://aistudio.google.com/apikey"},
+	{"refuseless", "Refuseless", "compatible", "https://api.refuseless.com/v1", "REFUSELESS_API_KEY", "https://refuseless.com/"},
 	{"openrouter", "OpenRouter", "openrouter", "", "OPENROUTER_API_KEY", "https://openrouter.ai/settings/keys"},
 	{"deepseek", "DeepSeek", "compatible", "https://api.deepseek.com", "DEEPSEEK_API_KEY", "https://platform.deepseek.com/api_keys"},
 	{"zai", "Z.ai · GLM", "compatible", "https://api.z.ai/api/paas/v4", "ZAI_API_KEY", "https://z.ai/manage-apikey/apikey-list"},
@@ -43,6 +44,7 @@ var providerDirectory = []directoryEntry{
 }
 
 type scannedProvider struct {
+	Live       bool          `json:"live"`
 	ID         string        `json:"id"`
 	Name       string        `json:"name"`
 	Provider   string        `json:"provider"`
@@ -55,6 +57,7 @@ type scannedProvider struct {
 	LoginURL   string        `json:"loginURL"`
 }
 type scanResult struct {
+	Starter   starterStatus           `json:"starter"`
 	Providers []scannedProvider       `json:"providers"`
 	Voices    []studiovoice.Inventory `json:"voices"`
 	LocalOnly bool                    `json:"localOnly"`
@@ -86,8 +89,14 @@ func profileChoices(p Profile, choices []modelChoice) []modelChoice {
 
 // Cache a sanitized list only after Codex has reported it. This avoids using
 // another application's catalog, which may differ from the actual CLI route.
+func (o *Office) accountCatalogPath() string {
+	if o.hasChatRegistration() {
+		return filepath.Join(o.dir, "chatgpt-models.json")
+	}
+	return filepath.Join(o.dir, "codex-models.json")
+}
 func (o *Office) readAccountChoices() []modelChoice {
-	f, e := os.Open(filepath.Join(o.dir, "codex-models.json"))
+	f, e := os.Open(o.accountCatalogPath())
 	if e != nil {
 		return []modelChoice{}
 	}
@@ -110,12 +119,15 @@ func (o *Office) readAccountChoices() []modelChoice {
 }
 func (o *Office) rememberCatalog(p Profile, items []modelChoice) {
 	if p.Provider == "codex" && len(items) > 0 {
+		if o.hasChatRegistration() && !o.account().ready() {
+			return
+		}
 		b, err := json.Marshal(struct {
 			At     time.Time
 			Models []modelChoice
 		}{time.Now(), items})
 		if err == nil && len(b) < 256<<10 {
-			_ = saveNetwork(filepath.Join(o.dir, "codex-models.json"), b)
+			_ = saveNetwork(o.accountCatalogPath(), b)
 		}
 	}
 	for _, item := range items {
@@ -130,7 +142,7 @@ func (o *Office) scanProviders(ctx context.Context, profiles []Profile, local, o
 		known[d.provider+"\n"+first(d.base, endpoints[d.provider])] = true
 	}
 	for _, p := range profiles {
-		if p.Provider == "codex" || known[p.Provider+"\n"+p.BaseURL] || len(entries) >= 48 {
+		if p.Provider == "apple" || p.Provider == "starter" || p.Provider == "codex" || known[p.Provider+"\n"+p.BaseURL] || len(entries) >= 48 {
 			continue
 		}
 		known[p.Provider+"\n"+p.BaseURL] = true
@@ -149,7 +161,7 @@ func (o *Office) scanProviders(ctx context.Context, profiles []Profile, local, o
 			if err != nil {
 				return
 			}
-			if onDevice && (p.Local || p.Provider == "codex") {
+			if onDevice && (p.Local || p.Provider == "codex" && !o.account().ready()) {
 				return
 			}
 			if p.Local {
@@ -176,7 +188,7 @@ func (o *Office) scanProviders(ctx context.Context, profiles []Profile, local, o
 				}
 			}
 			if row.Method == "chatgpt" {
-				signed := loginStatus(ctx)
+				signed := o.chatStatus(ctx, false)
 				row.Configured = signed.SignedIn
 				if !signed.Available {
 					row.Detail = "Connect an office with Codex to use ChatGPT."
@@ -222,7 +234,7 @@ func (o *Office) scanProviders(ctx context.Context, profiles []Profile, local, o
 			}
 			part, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
-			list, e := catalog(part, p, k, "")
+			list, e := o.modelCatalog(part, p, k, "")
 			if e != nil || len(list) == 0 {
 				for _, q := range saved {
 					if q.Ready {
@@ -235,6 +247,7 @@ func (o *Office) scanProviders(ctx context.Context, profiles []Profile, local, o
 				}
 				return
 			}
+			row.Live = true
 			row.Models = list
 			row.Configured = true
 			row.Detail = "Choose a model to test."
@@ -242,6 +255,11 @@ func (o *Office) scanProviders(ctx context.Context, profiles []Profile, local, o
 		}()
 	}
 	group.Wait()
+	for _, p := range profiles {
+		if (p.Provider == "apple" || p.Provider == "starter") && p.Ready && p.Local {
+			results = append([]scannedProvider{builtinChoice(p)}, results...)
+		}
+	}
 	return filter(results, func(row scannedProvider) bool { return row.ID != "" })
 }
 func (o *Office) scanHandler(voice http.Handler) http.HandlerFunc {
@@ -252,7 +270,7 @@ func (o *Office) scanHandler(voice http.Handler) http.HandlerFunc {
 		profiles := slices.Clone(o.d.Profiles)
 		local := o.d.LocalOnly
 		o.mu.RUnlock()
-		var result = scanResult{LocalOnly: local, OnDevice: o.vault != nil || runtime.GOOS == "ios" || runtime.GOOS == "android", Voices: []studiovoice.Inventory{}}
+		var result = scanResult{Starter: o.starterInfo(), LocalOnly: local, OnDevice: (o.vault != nil && !o.headless) || runtime.GOOS == "ios" || runtime.GOOS == "android", Voices: []studiovoice.Inventory{}}
 		var group sync.WaitGroup
 		if svc, ok := voice.(*studiovoice.Service); ok {
 			group.Add(1)

@@ -25,7 +25,10 @@ type ModelStream func(ctx context.Context, profileID, system, text string, emit 
 // Stream must respect cancellation and deliver only user-facing deltas. Context
 // and Record must verify the current device's room and job permissions.
 type Callbacks struct {
-	Authorized func(context.Context) bool
+	HasLocalSpeech func() bool
+	LocalSpeech    func(context.Context, string, string) ([]byte, error)
+	LocalListen    func(context.Context, []byte) (string, error)
+	Authorized     func(context.Context) bool
 	// DeviceLocalOnly limits paired clients even while hosted routes are enabled for the owner. Stream must apply the same restriction to model profiles.
 	DeviceLocalOnly func(context.Context) bool
 	LocalOnly       func() bool
@@ -40,11 +43,13 @@ type Callbacks struct {
 }
 
 type Service struct {
-	dir    string
-	cb     Callbacks
-	mux    *http.ServeMux
-	client *http.Client
-	dial   wireDial
+	catalogMu sync.Mutex
+	catalogs  []modelCatalog
+	dir       string
+	cb        Callbacks
+	mux       *http.ServeMux
+	client    *http.Client
+	dial      wireDial
 
 	mu       sync.Mutex
 	prefs    Preferences
@@ -84,6 +89,7 @@ func New(dir string, cb Callbacks) (*Service, error) {
 
 	s.mux.HandleFunc("GET /api/voice/settings", s.getSettings)
 	s.mux.HandleFunc("POST /api/voice/settings", s.updateSettings)
+	s.mux.HandleFunc("POST /api/voice/catalog", s.previewCatalog)
 	s.mux.HandleFunc("POST /api/voice/key", s.putKey)
 	s.mux.HandleFunc("GET /api/voice/voices", s.listVoices)
 	s.mux.HandleFunc("POST /api/voice/speak", s.speak)
@@ -122,7 +128,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.deviceRestricted(r.Context()) {
 		switch r.URL.Path {
-		case "/api/voice/key", "/api/voice/design", "/api/voice/settings":
+		case "/api/voice/catalog", "/api/voice/key", "/api/voice/design", "/api/voice/settings":
 			if r.Method != http.MethodGet {
 				fail(w, 403, "owner voice settings required")
 				return

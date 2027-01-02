@@ -42,10 +42,12 @@ final class OfficeLinks {
         String[] bytes=host.split("[.]");
         for(String part:bytes)if(part.length()>1&&part.startsWith("0")||Integer.parseInt(part)>255)return false;
         int first=Integer.parseInt(bytes[0]),second=Integer.parseInt(bytes[1]);
-        return first==10||first==172&&second>=16&&second<=31||first==192&&second==168;
+        return first==10||first==100&&second>=64&&second<=127||first==172&&second>=16&&second<=31||first==192&&second==168;
     }
     static Invitation parse(String input) throws IOException {
         try{
+            String host=hostedHost(input);
+            if(!host.isEmpty())return new Invitation("https://"+host,"",new URI(input).getRawFragment().substring(5));
             if(input==null||!input.startsWith(PREFIX)||input.length()>4096)throw new IllegalArgumentException();
             String encoded=input.substring(PREFIX.length());
             if(!encoded.matches("[a-zA-Z0-9_-]+"))throw new IllegalArgumentException();
@@ -63,6 +65,21 @@ final class OfficeLinks {
             // Do not chain parse errors containing the pasted invitation.
             throw new IOException("Paste a complete Agency device link.");
         }
+    }
+    // Public tickets require ordinary HTTPS certificate verification and a
+    // direct claim with the named domain. Only private invitations carry pins.
+    static String hostedHost(String input){
+        if(input==null||input.length()>2048)return "";
+        try{
+            URI target=new URI(input);
+            String host=target.getHost();
+            if(!"https".equals(target.getScheme())||host==null||!host.equals(target.getRawAuthority())||
+                    host.length()>253||!host.matches("(?i)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}")||
+                    host.toLowerCase(java.util.Locale.ROOT).matches(".*[.](localhost|local|lan|home[.]arpa)")||
+                    !"/".equals(target.getRawPath())||target.getRawQuery()!=null||
+                    target.getRawFragment()==null||!target.getRawFragment().matches("pair=[A-Za-z0-9_-]{43}"))return "";
+            return host;
+        }catch(Exception invalid){return "";}
     }
     private boolean allowed(){
         return Build.VERSION.SDK_INT<37||a.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)==PackageManager.PERMISSION_GRANTED;
@@ -83,25 +100,34 @@ final class OfficeLinks {
     void invite(){
         if(!a.owner()||a.client==null||!a.online||working)return;
         OfficeClient current=a.client;
-        a.confirm("Link my device?","This gives the other device owner access to your office. Keep Agency open and both devices on the same Wi-Fi. The link expires in five minutes.","Create link",
-            ()->network(()->{
-                if(a.client!=current||!a.owner()||!a.online)return;
-                working=true;
-                a.io.execute(()->{
-                    try{
-                        JSONObject response=current.request("setup/invite",json("name","My device"));
-                        String link=response.getString("link");
-                        Invitation invitation=parse(link);
-                        Instant expiry=Instant.parse(response.getString("expires"));
-                        a.ui.post(()->{
-                            working=false;
-                            if(!a.isDestroyed()&&a.client==current&&a.owner())share(link,invitation,expiry);
-                        });
-                    }catch(Exception e){
-                        a.ui.post(()->{working=false;if(a.client==current)a.toast("Couldn’t create a link. Check Wi-Fi and the office connection.");});
-                    }
+        String address=current.publicOnly?"The link connects directly to "+current.origin+".":
+                "Keep Agency open and both devices on the same Wi-Fi or private VPN.";
+        a.confirm("Link my device?","This gives the other device owner access to your office. "+address+
+                " The link expires in five minutes.","Create link",()->{
+            if(current.publicOnly)issue(current);
+            else network(()->issue(current));
+        });
+    }
+    private void issue(OfficeClient current){
+        if(a.client!=current||!a.owner()||!a.online||working)return;
+        working=true;
+        a.io.execute(()->{
+            try{
+                JSONObject body=json("name","My device","network",current.publicOnly?"public":null);
+                JSONObject response=a.setup.api.call(current,"setup/invite",body);
+                String link=response.getString(current.publicOnly?"webLink":"link");
+                Invitation invitation=parse(link);
+                if(current.publicOnly?!current.origin.equalsIgnoreCase(invitation.origin):invitation.pin.isEmpty())
+                    throw new IOException("Invitation origin changed.");
+                Instant expiry=Instant.parse(response.getString("expires"));
+                a.ui.post(()->{
+                    working=false;
+                    if(!a.isDestroyed()&&a.client==current&&a.owner())share(link,invitation,expiry);
                 });
-            }));
+            }catch(Exception e){
+                a.ui.post(()->{working=false;if(a.client==current)a.toast("Couldn’t create a link. Check the office connection.");});
+            }
+        });
     }
     private void share(String link,Invitation invitation,Instant expires){
         if(!expires.isAfter(Instant.now())){a.toast("The link expired. Create another one.");return;}
@@ -121,25 +147,30 @@ final class OfficeLinks {
     void paste(){
         if(working)return;
         LinearLayout body=a.vertical();
-        a.text(body,"On the other device, open Settings → Devices and access → Link my device. Keep both devices on the same Wi-Fi.",15,a.muted);
+        a.text(body,"On the other device, open Settings → Devices and access → Link my device. Use the same Wi-Fi or private VPN, or paste a one-time HTTPS link from your own server.",15,a.muted);
         EditText entry=a.secret(body,"Paste device link");
         CheckBox save=a.toggle(body,"Remember this office on this device",true);
         AlertDialog dialog=a.dialog("Connect another office",body);
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.setOnDismissListener(d->entry.setText(""));
         a.button(body,"Check link",true,()->{
+            String input=a.value(entry);
             Invitation invitation;
-            try{invitation=parse(a.value(entry));}
+            try{invitation=parse(input);}
             catch(IOException invalid){entry.setError(invalid.getMessage());return;}
             boolean remember=save.isChecked();
             OfficeClient prior=a.client;
             entry.setText("");dialog.dismiss();
             String detail="Connect to "+invitation.origin+" with owner access? Check this address with the other device before continuing.";
             if(prior!=null)detail+=" This replaces your current pairing here. Save any unsent drafts first.";
-            a.confirm("Use this device link?",detail,"Connect",()->network(()->claim(invitation,remember,prior)));
+            if(invitation.pin.isEmpty())detail+=" Agency sends only the single-use ticket to this domain to claim the link.";
+            a.confirm("Use this device link?",detail,"Connect",()->{
+                if(invitation.pin.isEmpty())claim(invitation,remember,prior);
+                else network(()->claim(invitation,remember,prior));
+            });
         });
         if(a.client!=null)a.button(body,"Enter address and device token",false,()->{
-            dialog.dismiss();a.confirm("Switch offices?","Save your drafts first. This device will disconnect from the current office.","Continue",()->a.disconnect(""));
+            dialog.dismiss();a.confirm("Switch offices?","Save your drafts first. This device will disconnect from the current office.","Continue",a::enterOfficeAddress);
         });
     }
     private void claim(Invitation link,boolean remember,OfficeClient prior){
@@ -147,16 +178,18 @@ final class OfficeLinks {
         working=true;
         a.io.execute(()->{
             try{
-                OfficeClient exchange=new OfficeClient(link.origin,link.ticket,link.pin);
-                if(!allowed())throw new IOException();
-                JSONObject response=exchange.request("setup/claim",json("ticket",link.ticket));
-                OfficeClient authorized=new OfficeClient(link.origin,response.getString("token"),link.pin);
+                boolean hosted=link.pin.isEmpty();
+                OfficeClient exchange=new OfficeClient(link.origin,link.ticket,link.pin,hosted);
+                if(!hosted&&!allowed())throw new IOException();
+                JSONObject response=a.setup.api.call(exchange,"setup/claim",json("ticket",link.ticket));
+                OfficeClient authorized=new OfficeClient(link.origin,response.getString("token"),link.pin,hosted);
                 a.ui.post(()->{
                     working=false;
                     if(a.client==prior&&!a.isDestroyed())a.linkOffice(authorized,remember);
                 });
             }catch(Exception e){
-                a.ui.post(()->{working=false;if(!a.isDestroyed())a.toast("Link unavailable. Check Wi-Fi or create a new link on the other device.");});
+                a.ui.post(()->{working=false;if(!a.isDestroyed())a.toast(link.pin.isEmpty()?"Hosted link unavailable. Check the domain or request a fresh link.":
+                        "Link unavailable. Check Wi-Fi or VPN, or create another link.");});
             }
         });
     }

@@ -34,13 +34,16 @@ type Callbacks struct {
 }
 
 type Event struct {
-	ID      string `json:"id"`
-	Room    string `json:"room"`
-	Actor   string `json:"actor"`
-	Kind    string `json:"kind"`
-	Text    string `json:"text"`
-	Channel string `json:"channel"`
-	At      string `json:"at"`
+	MessageID string `json:"messageID,omitempty"`
+	Sandbox   bool   `json:"sandbox,omitempty"`
+	Verified  bool   `json:"verified,omitempty"`
+	ID        string `json:"id"`
+	Room      string `json:"room"`
+	Actor     string `json:"actor"`
+	Kind      string `json:"kind"`
+	Text      string `json:"text"`
+	Channel   string `json:"channel"`
+	At        string `json:"at"`
 }
 
 type Identity struct {
@@ -102,11 +105,12 @@ type receipt struct {
 }
 type disk struct {
 	State
-	Receipts map[string]receipt `json:"receipts"`
-	Blocked  map[string]bool    `json:"blocked"`
-	Inbound  map[string]string  `json:"inbound"`
-	Attempts []int64            `json:"attempts"`
-	Arrivals []int64            `json:"arrivals"`
+	Receipts    map[string]receipt `json:"receipts"`
+	Blocked     map[string]bool    `json:"blocked"`
+	Inbound     map[string]string  `json:"inbound"`
+	Attempts    []int64            `json:"attempts"`
+	Arrivals    []int64            `json:"arrivals"`
+	Suggestions []int64            `json:"suggestions,omitempty"`
 }
 
 func (d disk) clone() disk {
@@ -116,6 +120,7 @@ func (d disk) clone() disk {
 	d.Audit = slices.Clone(d.Audit)
 	d.Attempts = slices.Clone(d.Attempts)
 	d.Arrivals = slices.Clone(d.Arrivals)
+	d.Suggestions = slices.Clone(d.Suggestions)
 	d.Receipts = maps.Clone(d.Receipts)
 	d.Blocked = maps.Clone(d.Blocked)
 	d.Inbound = maps.Clone(d.Inbound)
@@ -275,7 +280,10 @@ func (s *Service) save(next disk) error {
 	return f.Sync()
 }
 func (d *disk) note(m Message, kind, text string) Event {
-	event := Event{ID: uuid.NewString(), Room: m.Room, Actor: m.Actor, Kind: kind, Text: text, Channel: m.Channel, At: now()}
+	event := Event{ID: uuid.NewString(), Room: m.Room, Actor: m.Actor, Kind: kind, Text: text, Channel: m.Channel, At: now(), MessageID: m.ID, Sandbox: m.Sandbox}
+	// Only receive(), following an authenticated provider/relay request, can
+	// record a nonsandbox arrival. Verification never authenticates the sender.
+	event.Verified = kind == "received" && m.Direction == "inbound" && !m.Sandbox && m.Status == "received" && m.ProviderID != ""
 	d.Audit = append(d.Audit, event)
 	return event
 }
@@ -334,4 +342,44 @@ func permit(times *[]int64, limit int) bool {
 	}
 	*times = append(recent, stamp)
 	return true
+}
+
+// DraftScope authorizes one exact excerpt, never the entire inbox. It returns
+// only the audit reference so the office cannot fetch unselected content.
+// The caller reserves an attempt before inference, then rechecks access before
+// releasing the result. Neither step consumes or creates a delivery grant.
+func (s *Service) DraftScope(ctx context.Context, message, grant, excerpt string, reserve bool) (Event, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := &s.store
+	m := d.message(message)
+	if m == nil || !d.Live || m.Direction != "inbound" || m.Status != "received" || m.Sandbox ||
+		m.ProviderID == "" || len(excerpt) > 4096 || strings.TrimSpace(excerpt) == "" ||
+		!strings.Contains(strings.ReplaceAll(m.Text, "\r\n", "\n"), excerpt) {
+		return Event{}, http.StatusForbidden
+	}
+	identity, g, err := s.route(ctx, d, grant)
+	if err != nil || g.Sandbox || g.Recipient != m.From || g.Actor != m.Actor || identity.ID != m.Identity ||
+		identity.Actor != m.Actor || identity.Room != m.Room || identity.Channel != m.Channel ||
+		s.cb.CanSend == nil || !s.cb.CanSend(ctx, m.Room) {
+		return Event{}, http.StatusForbidden
+	}
+	for _, e := range d.Audit {
+		if e.Kind != "received" || !e.Verified || e.Sandbox || e.MessageID != message ||
+			e.Actor != m.Actor || e.Channel != m.Channel || e.Room != m.Room || e.ID == "" {
+			continue
+		}
+		if reserve {
+			next := d.clone()
+			if !permit(&next.Suggestions, d.Rate) {
+				return Event{}, http.StatusTooManyRequests
+			}
+			next.note(*m, "suggest", "The owner approved a selected excerpt for a private local draft.")
+			if err := s.save(next); err != nil {
+				return Event{}, http.StatusServiceUnavailable
+			}
+		}
+		return e, http.StatusOK
+	}
+	return Event{}, http.StatusForbidden
 }

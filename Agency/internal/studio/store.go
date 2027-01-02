@@ -48,6 +48,10 @@ type receipt struct {
 	Reply   Reply
 }
 type Office struct {
+	headless  bool
+	chat      chatLogin
+	starters  starters
+	apple     *deviceModel
 	login     setupLogin
 	links     deviceLinks
 	catalogs  sync.Map
@@ -150,6 +154,8 @@ func newState() *diskState {
 		d.Host = "This device"
 	case "linux":
 		d.Host = "Agency"
+	case "js":
+		d.Host = "This browser"
 	}
 	for _, p := range d.Presets {
 		d.register(p)
@@ -190,7 +196,11 @@ func Open(dir string) (*Office, error) {
 	if len(strings.TrimSpace(string(key))) < 40 {
 		return nil, errors.New("invalid local owner key")
 	}
-	db, err := sql.Open("sqlite3", filepath.Join(dir, "office.sqlite"))
+	database := filepath.Join(dir, "office.sqlite")
+	if runtime.GOOS == "js" {
+		database = "file:/agency?vfs=memdb"
+	}
+	db, err := sql.Open("sqlite3", database)
 	if err != nil {
 		return nil, err
 	}
@@ -254,6 +264,16 @@ func Open(dir string) (*Office, error) {
 		return nil, err
 	}
 	o.ctx, o.cancel = context.WithCancel(context.Background())
+	if p := o.d.profile("starter"); p != nil && p.Provider == "starter" {
+		pack, ok := findPack(p.Model)
+		if !ok || !pack.present(o.dir) || !engineEnabled() {
+			p.Ready = false
+		}
+	}
+	// Native registrations do not survive an app or host restart.
+	if p := o.d.profile("apple"); p != nil && p.Provider == "apple" {
+		p.Ready = false
+	}
 	err = o.change(func(t *txn) error {
 		for i := range t.Jobs {
 			j := &t.Jobs[i]
@@ -275,7 +295,10 @@ func Open(dir string) (*Office, error) {
 func (o *Office) Close() error {
 	o.cancel()
 	o.links.close()
+	o.starters.mu.Lock()
+	o.starters.mu.Unlock()
 	o.wg.Wait()
+	o.starters.engine.Close()
 	return o.db.Close()
 }
 func (o *Office) change(fn func(*txn) error) error {

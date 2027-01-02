@@ -106,6 +106,9 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {
 		return errors.New("expected application/json")
 	}
 	limit := int64(1 << 20)
+	if r.URL.Path == "/api/setup/understand" {
+		limit = 7 << 20
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/exchange/") {
 		limit = 32 << 20
 	}
@@ -341,7 +344,7 @@ func (o *Office) Handler(voice http.Handler, contacts ...http.Handler) http.Hand
 	if voice != nil {
 		m.Handle("/api/voice/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			dev := requestDevice(r.Context())
-			if !dev.Owner && (r.URL.Path == "/api/voice/design" || r.Method != "GET" && (r.URL.Path == "/api/voice/key" || r.URL.Path == "/api/voice/settings")) {
+			if !dev.Owner && (r.URL.Path == "/api/voice/design" || r.Method != "GET" && (r.URL.Path == "/api/voice/catalog" || r.URL.Path == "/api/voice/key" || r.URL.Path == "/api/voice/settings")) {
 				fail(w, 403, denied.Error())
 				return
 			}

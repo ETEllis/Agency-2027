@@ -1,3 +1,10 @@
+<p align="center">
+  <a href="https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/Agency-Android.apk"><b>Download for Android ↓</b></a> &nbsp; · &nbsp;
+  <a href="https://etellis.github.io/Agency-2027/desk/"><b>Open in browser ↗</b></a> &nbsp; · &nbsp;
+  <a href="https://etellis.github.io/Agency-2027/#watch">Watch the film</a> &nbsp; · &nbsp;
+  <a href="https://github.com/ETEllis/Agency-2027/releases/download/v2.0.0-rc.3/SHA256SUMS">Checksums</a>
+</p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/agency-dark.jpg">
   <img src="docs/media/agency-light.jpg" width="100%" alt="Agency — Your intent, multiplied.">

@@ -25,6 +25,8 @@ import {
 } from './ui.js';
 import * as continuity from './continuity.js';
 import * as files from './attachments.js';
+import { repeatable, repeatForm, prepareRepeat, repeatData, approveRepeat } from './repeat.js';
+import { addLocalMedia } from './local-media.js';
 import { contacts } from './contacts.js';
 import { patterns } from './patterns.js';
 import { hosting } from './hosting.js';
@@ -218,7 +220,9 @@ async function request(path, init = {}) {
   }
   if (!res.ok && res.status !== 304) {
     const err = await res.json().catch(() => null);
-    throw new Error(err?.error || 'The office returned ' + res.status + '.');
+    const error = new Error(err?.error || 'The office returned ' + res.status + '.');
+    error.status = res.status;
+    throw error;
   }
   return res;
 }
@@ -445,6 +449,7 @@ function restrict(root) {
     'wake',
     'schedule',
     'scheduleJob',
+    'repeat',
     'invite',
     'leave',
     'createTeam',
@@ -486,7 +491,10 @@ function getRoute() {
     page,
     id: params.get(page) || '',
     view: view || 'team',
+    explicitView: params.has('view'),
     event: params.get('event'),
+    receipt: params.get('receipt'),
+    section: params.get('section'),
   };
 }
 function go(url) {
@@ -588,7 +596,11 @@ function render({ preserve = false } = {}) {
     }
     case 'job': {
       const job = byID(state.jobs, id);
-      if (job) content = office.jobView(state, job, view, play);
+      if (job) {
+        const answer = office.personalResult(job, runTeam(job)) &&
+          (view === 'output' || (!route.explicitView && !route.event && play.cursor == null && !play.compare));
+        content = office.jobView(state, job, view, play, answer);
+      }
       break;
     }
   }
@@ -616,9 +628,9 @@ function render({ preserve = false } = {}) {
       shelf.scrollLeft += chosen.getBoundingClientRect().left - shelf.getBoundingClientRect().left - 10;
     }
   }
-  if (page === 'settings' && id === 'hosting') hosting($('#setting-content'), request);
+  if (page === 'settings' && id === 'hosting') hosting($('#setting-content'), setupBridge());
   if (page === 'settings' && id === 'contacts') {
-    if (state.me.owner) voiceCleanup = contacts($('#setting-content'), voiceBridge());
+    if (state.me.owner) voiceCleanup = contacts($('#setting-content'), voiceBridge(), route);
     else
       mount(
         $('#setting-content'),
@@ -808,25 +820,16 @@ function setupBridge() {
   };
 }
 let setupRequested = false;
-async function offerSetup(initial, seq) {
+function offerSetup(initial, seq) {
   const requested = setupRequested;
   setupRequested = false;
   if (!requested && !needsSetup(initial)) return;
-  let status;
-  const ready = byID(eligible(initial), initial.defaultModel)?.ready;
   if (!initial.me.owner && eligible(initial).some((p) => p.ready)) return;
-  if (initial.me.owner) {
-    try {
-      status = await (await request('setup', { signal: AbortSignal.timeout(8000) })).json();
-      if (!requested && status.configured && byID(eligible(initial), status.defaultModel || initial.defaultModel)?.ready)
-        return;
-    } catch {
-      // A slow or unavailable login service must not strand the user.
-      if (initial.configured && ready) return;
-    }
-  }
-  if (generation !== seq || !state || sheet.open || ask.open || draft.brief || (!requested && !needsSetup(state))) return;
-  startSetup(setupBridge(), status);
+  // The authenticated snapshot already carries the chosen default. Waiting for
+  // a separate sign-in probe first can leave an empty office onscreen for seconds.
+  if (!requested && byID(eligible(initial), initial.defaultModel)?.ready) return;
+  if (generation !== seq || !state || sheet.open || ask.open || (draft.brief && !launchTeam && eligible(initial).some((item) => item.ready))) return;
+  startSetup(setupBridge());
 }
 
 function voiceBridge() {
@@ -1123,6 +1126,29 @@ async function click(button) {
       );
       search('');
       break;
+    case 'localMedia':
+      if (!s.me.owner || draft.model !== 'starter') return;
+      if (s.defaultModel !== draft.model) {
+        const selected = byID(s.profiles, draft.model);
+        if (!selected?.local || !selected.ready ||
+            !(await confirmAction('Use ' + selected.name + ' for new briefs?',
+              'To read files privately, this downloaded model must be the office default. Your draft stays here.',
+              'Use for new briefs'))) return;
+        if (draft.model !== 'starter' || !state?.me.owner) return;
+        await action('defaultModel', { model: draft.model });
+      }
+      addLocalMedia(setupBridge(), (text) => {
+        const brief = $('#brief');
+        if (!brief) throw new Error('Open your brief before adding text.');
+        const next = brief.value ? brief.value + '\n\n' + text : text;
+        if (next.length > brief.maxLength) throw new Error('Shorten the new text to fit your brief.');
+        brief.value = next;
+        draft.brief = next;
+        close();
+        brief.focus();
+        brief.setSelectionRange(next.length, next.length);
+      });
+      break;
     case 'attach':
       reviewing = draft.files.map((f) => ({ ...f }));
       open('Attach source files', files.attachmentSheet(reviewing), true);
@@ -1395,6 +1421,8 @@ async function click(button) {
     case 'handoffRoom':
       roomHandoff(id);
       break;
+    case 'repeat':
+      return openRepeat(job);
     case 'scheduleJob':
       open(
         'Schedule this work',
@@ -1408,14 +1436,22 @@ async function click(button) {
         }),
       );
       break;
-    case 'schedule':
-      open(id ? 'Edit schedule' : 'New schedule', settings.scheduleForm(s, byID(s.schedules, id) || {}));
+    case 'schedule': {
+      const saved = byID(s.schedules, id);
+      if (saved?.sourceJob) return openRepeat(byID(s.jobs, saved.sourceJob));
+      open(id ? 'Edit schedule' : 'New schedule', settings.scheduleForm(s, saved || {}));
       break;
+    }
     case 'wake':
     case 'toggleSchedule': {
       const sc = byID(s.schedules, id);
-      if ((type === 'wake' || sc.paused) && !(await hosted(sc.model, 'Run scheduled work'))) return;
-      const record = await action(type, { id });
+      const starting = type === 'wake' || sc.paused;
+      const automatic = type === 'toggleSchedule' && sc.paused && sc.trigger !== 'manual';
+      if (starting && sc.sourceJob) {
+        const team = await originalTeam(byID(s.jobs, sc.sourceJob));
+        if (!(await approveRepeat(voiceBridge(), sc, team, automatic))) return;
+      } else if (starting && !(await hosted(sc.model, 'Run scheduled work'))) return;
+      const record = await action(type, { id, ...(sc.sourceJob && automatic && { approve: true }) });
       if (type === 'wake') go(fragment('job', record.id));
       break;
     }
@@ -1506,6 +1542,23 @@ async function click(button) {
       if (f) f.reviewed = JSON.stringify(pair);
       break;
     }
+    case 'copyResult': {
+      if (!job?.result || job.status !== 'done') return;
+      try {
+        await navigator.clipboard.writeText(job.result);
+        notice('Answer copied.');
+      } catch {
+        const content = $('#personal-result');
+        if (!content) return;
+        const range = document.createRange();
+        range.selectNodeContents(content);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        notice('Select Copy to copy the highlighted answer.');
+      }
+      break;
+    }
     case 'copyNode':
       await navigator.clipboard.writeText(s.node);
       button.textContent = 'Node ID copied';
@@ -1585,6 +1638,22 @@ async function readTeam(job) {
     /* Older servers may only expose the current preset. */
   }
 }
+async function originalTeam(job) {
+  if (!repeatable(state, job) || suspended(job)) throw new Error('Review the completed assignment in its original office.');
+  await readTeam(job);
+  const team = frozen.get(job.id);
+  if (!team) throw new Error('We couldn’t check this team’s access. Reconnect and try again.');
+  return team;
+}
+
+async function openRepeat(job) {
+  const team = await originalTeam(job);
+  if (!state || !repeatable(state, byID(state.jobs, job.id))) return;
+  const current = state.schedules.find((item) => item.sourceJob === job.id);
+  open(current ? 'Manage schedule' : 'Keep doing this', repeatForm(state, job, team, settings));
+  prepareRepeat($('[data-form=repeat]', sheet));
+}
+
 async function consentForRun(preset, model) {
   const team = byID(state.presets, preset);
   if (!team) throw new Error('Select a team.');
@@ -1818,6 +1887,17 @@ async function handleForm(form, submitter) {
       await action(type, { profile, key: codex ? '' : text('key') });
       notice('Profile saved. Test its connection before use.');
       break;
+    }
+    case 'repeat': {
+      const schedule = repeatData(s, form, settings);
+      const team = await originalTeam(byID(s.jobs, schedule.sourceJob));
+      const automatic = !schedule.paused && schedule.trigger !== 'manual';
+      if (automatic && !(await approveRepeat(voiceBridge(), schedule, team, true))) return;
+      if (!form.isConnected || !state?.me.owner) return;
+      await action('schedule', { schedule, ...(automatic && { approve: true }) });
+      go('#schedules');
+      notice(schedule.paused ? 'Saved paused.' : automatic ? 'Automatic runs enabled.' : 'Saved. Run it when you choose.');
+      return;
     }
     case 'schedule': {
       const interval = n('interval'),
@@ -2060,6 +2140,19 @@ async function start() {
   pairing = hash.get('pair');
   launchTeam = params.searchParams.get('team') || '';
   setupRequested = params.searchParams.get('setup') === '1';
+  if (params.searchParams.get('field-notes') === '1') {
+    params.searchParams.delete('field-notes');
+    const key = 'agency.field-notes.' + params.pathname;
+    try {
+      const incoming = JSON.parse(sessionStorage.getItem(key));
+      sessionStorage.removeItem(key);
+      if (typeof incoming?.brief === 'string' && incoming.brief.length <= 64000 &&
+          incoming.time <= Date.now() && Date.now() - incoming.time < 300000) {
+        draft.brief = incoming.brief;
+      }
+    } catch { /* The original tab can still use Copy brief. */ }
+    history.replaceState(null, '', params.pathname + params.search + params.hash);
+  }
   if (hash.has('pair') || launchTeam || setupRequested) {
     params.searchParams.delete('setup');
     params.searchParams.delete('team');

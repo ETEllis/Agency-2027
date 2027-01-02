@@ -101,7 +101,8 @@ private func invitationText(origin:String = "https://192.168.1.2:45291",pin:Stri
     let text = try invitationText()
     let invite = try #require(OfficeInvitation.parse(text))
     #expect(invite.origin == "https://192.168.1.2:45291")
-    for raw in ["https://10.1.2.3:7463","https://172.16.0.1:443","https://172.31.2.1:65535"] {
+    for raw in ["https://10.1.2.3:7463","https://172.16.0.1:443","https://172.31.2.1:65535",
+                "https://100.64.0.1:7463","https://100.127.250.9:7480"] {
         let encoded = try invitationText(origin:raw)
         #expect(OfficeInvitation.parse(encoded)?.origin == raw)
     }
@@ -204,4 +205,28 @@ private func invitationText(origin:String = "https://192.168.1.2:45291",pin:Stri
     #expect(!ready.shouldOffer(store))
     current.end(.later,in:store)
     #expect(!current.shouldOffer(store))
+}
+
+@Test @MainActor func publicInvitationsOnlyStageExactHTTPSOriginsWithOneUseFragments() throws {
+    let ticket = String(repeating:"A",count:43)
+    let raw = "https://desk.example.org/#pair=" + ticket
+    let invitation = try #require(OfficeInvitation.parse(raw))
+    #expect(invitation.usesPublicTLS && invitation.pin.isEmpty)
+    #expect(invitation.origin == "https://desk.example.org")
+    #expect(invitation.ticket == ticket)
+    let links = OfficeLinks()
+    #expect(links.handle(try #require(URL(string:raw))))
+    #expect(links.request?.incoming == raw)
+    for unsafe in [
+        "http://desk.example.org/", "https://user:pass@desk.example.org/", "https://desk.example.org:8080/",
+        "https://desk.example.org/path/", "https://desk.example.org/?next=elsewhere",
+        "https://127.0.0.1/", "https://100.70.1.1/", "https://[::1]/","https://desk.local/",
+        "https://localhost/", "https://desk.example.org./", "https://desk..example.org/", "https://desk.example.org//"
+    ] {
+        #expect(OfficeInvitation.parse(unsafe + "#pair=" + ticket) == nil)
+    }
+    #expect(OfficeInvitation.parse(raw + "&provider=test") == nil)
+    #expect(OfficeInvitation.parse(raw + "x") == nil)
+    #expect(OfficeInvitation.parse("https://desk.example.org/?pair=" + ticket) == nil)
+    #expect(OfficeInvitation.parse("https://desk.example.org/#pair=" + String(repeating:"%",count:43)) == nil)
 }

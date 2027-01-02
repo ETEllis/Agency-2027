@@ -26,10 +26,10 @@ final class Settings {
     final static String[] providers={"ollama","lmstudio","mlx","compatible","openai","responses","anthropic","gemini","openrouter","codex"};
     final static String[] triggers={"time","message","received","inbound","context","approval","complete","failed","evidence","manual"};
     private final MainActivity a;
-    private JSONObject speech, hosting;
+    private JSONObject speech;
     private boolean waiting;
     Settings(MainActivity activity){a=activity;}
-    void clear(){speech=null;hosting=null;waiting=false;}
+    void clear(){speech=null;waiting=false;}
     void display(String route){
         if(a.wide()){
             LinearLayout detail=a.split(.39f);
@@ -41,7 +41,6 @@ final class Settings {
             case "devices": devices();break;
             case "schedules": schedules();break;
             case "voice": voices();break;
-            case "hosts": hosts();break;
             default: hub();
         }
     }
@@ -188,9 +187,10 @@ final class Settings {
         entry("Models and routing","setup","models",()->a.open("models"));
         if(a.owner()){
             entry("Voices and playback","sound","voice",()->{speech=null;waiting=false;a.open("voice");});
+            entry("Contact desk","inbox","contact",a.setup::openContacts);
             entry("Schedules and triggers","time","schedules",()->a.open("schedules"));
             entry("Devices and access","review","devices",()->a.open("devices"));
-            entry("Host options","office","hosts",()->{waiting=false;a.open("hosts");});
+            entry("Keep working while I’m away","office","hosts",a.setup::openAway);
         }else entry("Paste device link","review","devices",a.links::paste);
         a.divider(a.column);
         if(a.owner()){
@@ -204,45 +204,12 @@ final class Settings {
         alerts.setOnCheckedChangeListener((v,on)->a.alerts(on));
         a.text(a.column,"Alerts are generated on this device while connected. Review updates when you return.",14,a.muted);
         entry("About","director","about",this::about);
-        if(a.deviceOffice)a.button(a.column,"Connect another office",false,a.setup::switchOffice);
-        else a.button(a.column,"Disconnect device",false,()->a.confirm("Disconnect?","This removes the saved pairing from this device. Revoke the token on the host to invalidate access.","Disconnect",()->a.disconnect("")));
-    }
-    private void hosts(){
-        a.title("Host options");
-        a.text(a.column,"Review regions, costs, capacity and removal steps before choosing a server. The app does not purchase or deploy resources.",15,a.muted);
-        if(hosting==null){
-            if(!waiting){
-                waiting=true;
-                a.read(c->c.request("hosting",null),r->{hosting=r;waiting=false;a.redraw();});
-            }
-            a.button(a.column,"Refresh options",false,()->{waiting=false;a.redraw();});
-            return;
-        }
-        a.text(a.column,"Reviewed "+hosting.optString("verified")+" · "+hosting.optString("currency"),14,a.muted);
-        for(JSONObject plan:items(hosting,"plans")){
-            LinearLayout panel=a.panel(a.column);
-            a.heading(panel,plan.optString("name"));
-            a.text(panel,plan.optString("shape")+"\n"+plan.optString("estimate")+"\n"+plan.optString("terms"),15,a.ink);
-            a.button(panel,"Inspect setup and cleanup",false,()->{
-                LinearLayout detail=a.vertical();
-                a.label(detail,"REGIONS");
-                a.text(detail,joined(plan.optJSONArray("regions")),14,a.muted);
-                a.heading(detail,"Limits");
-                a.text(detail,joined(plan.optJSONArray("limits")),15,a.ink);
-                JSONArray steps=plan.optJSONArray("steps");
-                a.heading(detail,"On the office host");
-                for(int i=0;steps!=null&&i<steps.length();i++)a.text(detail,(i+1)+". "+steps.optString(i),15,a.ink);
-                a.text(detail,"deploy/studio/agency-host plan "+plan.optString("id"),14,a.muted);
-                a.heading(detail,"Remove resources");
-                a.text(detail,plan.optString("cleanup"),15,a.ink);
-                a.text(detail,plan.optString("source"),14,a.relay);
-                a.dialog(plan.optString("name"),detail);
-            });
-        }
+        if(a.owner())a.button(a.column,"Connect an existing office",false,a.setup::switchOffice);
+        if(!a.deviceOffice)a.button(a.column,"Disconnect device",false,()->a.confirm("Disconnect?","This removes the saved pairing from this device. Revoke the token on the host to invalidate access.","Disconnect",()->a.disconnect("")));
     }
     private void models(){
         a.title("Models");
-        if(a.owner())a.button(a.column,"Add profile",true,a.setup::open);
+        if(a.owner())a.button(a.column,"Add profile",true,a.setup::openModels);
         for(JSONObject model:a.owner()?items(a.state,"profiles"):a.models()){
             String id=model.optString("id");
             LinearLayout body=a.panel(a.column);
@@ -256,6 +223,10 @@ final class Settings {
             if(!a.owner())continue;
             if(model.optBoolean("ready")&&!id.equals(a.state.optString("defaultModel","local"))&&FirstRun.contains(a.models(),id))
                 a.button(body,"Use for new briefs",false,()->a.action(json("action","defaultModel","model",id),reply->{if(a.brief.trim().isEmpty())a.model=id;}));
+            if("starter".equals(model.optString("provider"))||"apple".equals(model.optString("provider"))){
+                a.button(body,"Choose a local model",false,a.setup::open);
+                continue;
+            }
             LinearLayout actions=a.row(body);
             a.button(actions,"Edit",false,()->profile(model));
             a.button(actions,"Test",false,()->a.providerConsent(id,()->a.action(json("action","test","model",id),r->a.toast(r.optString("text","Profile responded")))));
@@ -384,12 +355,17 @@ final class Settings {
             a.heading(panel,s.optString("name"));
             a.label(panel,s.optBoolean("paused")?"PAUSED":"ACTIVE");
             a.text(panel,s.optString("brief"),16,a.ink);
-            a.text(panel,s.optString("zone")+" · "+s.optString("trigger")+"\nNext "+s.optString("at")+"\nLast "+s.optString("last","—"),14,a.muted);
+            String timing=RepeatWork.cadence(s.optString("trigger"),s.optInt("interval"));
+            if(!s.optString("at").isEmpty()&&!"manual".equals(s.optString("trigger")))timing+="\nNext · "+RepeatWork.displayTime(s);
+            if(!s.optString("last").isEmpty())timing+="\nLast · "+s.optString("last");
+            a.text(panel,timing,14,a.muted);
+            if(RepeatWork.linked(s)&&a.find("jobs",s.optString("sourceJob"))!=null)
+                a.button(panel,"Original assignment",false,()->a.open("run/"+s.optString("sourceJob")));
             if(a.owner()){
                 LinearLayout controls=a.row(panel);
-                a.button(controls,s.optBoolean("paused")?"Resume":"Pause",false,()->a.action(json("action","toggleSchedule","id",id),null));
+                a.button(controls,s.optBoolean("paused")?"Resume":"Pause",false,()->a.repeats.toggle(s));
                 a.button(controls,"Wake",false,()->a.providerConsent(s.optString("model"),()->a.action(json("action","wake","id",id),reply->a.open("run/"+reply.optString("id")))));
-                a.button(controls,"Edit",false,()->schedule(s));
+                a.button(controls,"Edit",false,()->{if(RepeatWork.linked(s))a.repeats.edit(s);else schedule(s);});
             }
             for(JSONObject job:a.recent)if(("schedule/"+id).equals(job.optString("source")))a.button(panel,job.optString("title"),false,()->a.open("run/"+job.optString("id")));
         }
@@ -456,17 +432,13 @@ final class Settings {
             a.heading(card,provider.optString("name"));
             a.text(card,provider.optString("detail"),14,a.muted);
             if(!provider.optBoolean("ready"))a.label(card,provider.optBoolean("configured")?"LOCAL POLICY":"NOT CONFIGURED");
-            if(!"local".equals(id)&&a.owner())a.button(card,"Manage key",false,()->{
-                LinearLayout body=a.vertical();EditText key=a.secret(body,"Host API key");
-                AlertDialog window=a.dialog(provider.optString("name"),body);
-                window.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-                window.setOnDismissListener(d->key.setText(""));
-                a.button(body,"Save key on host",true,()->{
-                    if(a.value(key).isEmpty())return;
-                    saveKey(id,a.value(key));key.setText("");window.dismiss();
+            if(!"local".equals(id)&&a.owner()){
+                a.button(card,provider.optBoolean("configured")?"Change voice key":"Connect voice",false,()->{
+                    speech=null;waiting=false;a.setup.openVoice(id);
                 });
-                a.button(body,"Remove saved key",false,()->a.confirm("Remove key?","Future requests using this key may fail.","Remove",()->{saveKey(id,"");window.dismiss();}));
-            });
+                if(provider.optBoolean("configured"))a.button(card,"Remove saved key",false,()->a.confirm(
+                        "Remove key?","Future requests using this key may fail.","Remove",()->saveKey(id,"")));
+            }
             if(provider.optBoolean("ready")&&provider.optBoolean("tts")){
                 a.button(card,"Browse voices",false,()->catalog(id));
                 if(a.owner()){

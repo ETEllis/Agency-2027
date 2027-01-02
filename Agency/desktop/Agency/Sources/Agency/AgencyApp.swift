@@ -155,6 +155,10 @@ struct StudioWindow: View {
             if !desk.showSetup && studio.setupPresenter == feedbackWindow { studio.setupPresenter = nil }
         }
         .task { await studio.restore() }
+        .task(id: "\(studio.zone)-\(phase == .active)-\(String(describing:studio.deviceModelAvailability))") {
+            guard phase == .active, studio.paired else { return }
+            await studio.refreshDeviceModel()
+        }
         .task(id: "\(studio.zone)-\(phase == .active)") {
             guard phase == .active, studio.paired else { return }
             await studio.follow()

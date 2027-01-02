@@ -203,11 +203,14 @@ public final class OfficeScreenTest {
         TextView brand=require(TextView.class,v->"Agency".contentEquals(v.getText()));
         assertEquals("Agency",String.valueOf(brand.getContentDescription()));
         assertNotNull(brand.getTypeface());
+        assertNull(locate(activity.frame,EditText.class,e->true));
+        draw("phone-pairing");
+        tap(action("Advanced"));
         assertNotNull(require(EditText.class,e->"Device token".equals(String.valueOf(e.getHint()))&&
                 (e.getInputType()&InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD));
         assertTrue(Observatory.selected(activity));
         assertNotNull(require(Observatory.class,v->true));
-        draw("phone-pairing");
+        draw("phone-advanced-pairing");
         // Reject malformed login locally, before a client can be created.
         tap(action("Open office"));
         drain();
@@ -881,15 +884,19 @@ public final class OfficeScreenTest {
 
     // Exercise the production wizard with an in-memory protocol peer. It never
     // signs in, opens a browser, synthesizes media, or persists an actual key.
-    private static final class SetupPeer extends FirstRun.Transport {
+    private static class SetupPeer extends FirstRun.Transport {
         final ArrayList<String> requests=new ArrayList<>();
         final JSONObject state;
-        boolean configured,available=true,signedIn=true,pending;
+        boolean configured,available=true,signedIn=true,pending,hasEngine=true,hasInstaller;
+        @Override boolean hasVoiceEngine(MainActivity a){return hasEngine;}
+        @Override android.content.Intent voiceInstaller(MainActivity a){
+            return hasInstaller?new android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA):null;
+        }
         JSONObject scan=json("providers",new JSONArray(),"voices",new JSONArray());
         String reused="",base="";
         String profile="",effort="",fast="",assigned="",voiceModel="";
         SetupPeer(JSONObject current)throws Exception{state=new JSONObject(current.toString());}
-        private JSONObject status(){
+        JSONObject status(){
             return json("configured",configured,"localOnly",state.optBoolean("localOnly"),
                     "defaultModel",state.optString("defaultModel","local"),
                     "codex",json("available",available,"signedIn",signedIn,"method",signedIn?"chatgpt":"none",
@@ -944,6 +951,1258 @@ public final class OfficeScreenTest {
         }
         @Override byte[] preview(OfficeClient client,JSONObject request){throw new AssertionError("Unexpected synthesis");}
     }
+    /** Entirely synthetic provider and starter catalogs. No HTTP or model generation. */
+    private static final class OnboardingPeer extends SetupPeer {
+        static final String REF="https://api.refuseless.com/v1";
+        String installID="",voiceKey="",savedKey="";
+        String authorization="https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client"+
+                "&redirect_uri=http%3A%2F%2F127.0.0.1%3A34341%2Fauth%2Fcallback&response_type=code"+
+                "&state=sample&nonce=sample_nonce&ext_agent_host_id=sample_host&code_challenge=sample_code&code_challenge_method=S256";
+        int reads,installs,modelQueries,voiceQueries,networkChecks,plans;
+        JSONObject hostRequest,noteRequest,previewRequest;
+        int localReads,stops,claims,invites;
+        String destination="";
+        boolean liquid;
+        volatile int recordings,transcriptions;
+        volatile JSONObject turnRequest;
+        @Override void turn(OfficeClient client,JSONObject body,OfficeClient.Stream socket,OfficeClient.VoiceHandler handler)throws Exception{
+            assertTrue(liquid);assertTrue(body.getBoolean("localOnly"));turnRequest=body;
+            handler.receive(json("kind","transcript","revision",1,"lane","user"));
+            handler.receive(json("kind","final","revision",1,"lane","fast","text","An offline response."));
+            handler.receive(json("kind","done","revision",1,"latencyMs",50));
+        }
+        FixtureMicrophone recording;
+        final java.util.concurrent.CountDownLatch transcribed=new java.util.concurrent.CountDownLatch(1);
+        @Override boolean hasRecognizer(MainActivity a){return false;}
+        @Override LocalUtterance.Source microphone(){
+            recordings++;recording=new FixtureMicrophone(8);return recording;
+        }
+        @Override String localTranscript(OfficeClient client,byte[] pcm,OfficeClient.Stream request){
+            assertTrue(liquid);assertTrue(client.origin.startsWith("http://127.0.0.1:"));
+            assertEquals((8+60)*640,pcm.length);transcriptions++;transcribed.countDown();return "local note";
+        }
+        JSONArray localVoices(){
+            return new JSONArray().put(json("id","local:agency-female","name","Alto · Liquid","preview",true))
+                    .put(json("id","local:agency-male","name","Baritone · Liquid","preview",true));
+        }
+        @Override byte[] preview(OfficeClient client,JSONObject request){
+            if(!liquid||!request.optString("voice").startsWith("local:"))throw new AssertionError("Unexpected synthesis");
+            previewRequest=request;return new byte[0];
+        }
+        boolean failInstall,failCatalog,browser,failAccount,failScan,initializing;
+        Runnable beforeModelReply,beforeVoiceReply;
+        OnboardingPeer(JSONObject current)throws Exception{
+            super(current);available=false;signedIn=false;
+            JSONObject provider=json("id","refuseless","provider","compatible","baseURL",REF,"method","api","name","Refuseless");
+            JSONObject eleven=json("id","elevenlabs","name","ElevenLabs","voices",new JSONArray());
+            scan=json("onDevice",true,"providers",new JSONArray().put(provider),"voices",new JSONArray().put(eleven),
+                    "starter",starter("available","small"));
+        }
+        JSONObject starter(String state,String id){
+            return json("id",id,"name","small".equals(id)?"Pocket":"Full","state",state,"bytes",500_000_000,
+                    "received","installing".equals(state)?125_000_000:0,"profileID","starter","choices",new JSONArray()
+                    .put(json("id","small","name","Pocket","bytes",500_000_000,"state","available"))
+                    .put(json("id","full","name","Full","bytes",900_000_000,"state","available")));
+        }
+        JSONObject status(){
+            if(!browser)return super.status();
+            return json("configured",false,"codex",json("available",true,"browser",true,"signedIn",signedIn,
+                    "state",signedIn?"signedIn":pending?(initializing?"starting":"pending"):"idle","method",signedIn?"chatgpt":"none",
+                    "verificationUri",pending&&!initializing?authorization:""));
+        }
+        @Override JSONObject call(OfficeClient client,String path,JSONObject body)throws Exception{
+            if("setup/invite".equals(path)){
+                assertTrue(client.publicOnly);assertEquals("public",body.getString("network"));invites++;
+                String ticket=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
+                return json("webLink",client.origin+"/#pair="+ticket,"expires",Instant.now().plusSeconds(260).toString());
+            }
+            if("setup/claim".equals(path)){
+                claims++;destination=client.origin;
+                assertTrue(client.publicOnly);assertEquals(1,body.length());
+                assertEquals(43,body.getString("ticket").length());
+                throw new IOException("Expired fixture");
+            }
+            if(liquid&&path.startsWith("voice/transcript?"))return json("revision",0,"events",new JSONArray());
+            if(liquid&&"voice/settings".equals(path)){
+                if(body!=null){
+                    if(body.has("assigned"))assigned=body.optString("assigned");
+                    fast=body.optString("fast");
+                }
+                return json("fast","starter","localOnly",true,"assignments",assigned.isEmpty()?json():json("director.lead",assigned),
+                        "providers",new JSONArray().put(json("id","local","name","On this host","ready",true,
+                        "configured",true,"tts",true,"stt",true,"models",new JSONArray().put("system"))));
+            }
+            if(liquid&&path.startsWith("voice/voices?provider=local")){
+                localReads++;return json("voices",localVoices(),"next","");
+            }
+            if("setup/understand".equals(path)){
+                noteRequest=body;
+                return json("text","Test observation");
+            }
+            if("setup/network".equals(path)){
+                networkChecks++;
+                return json("connected",true,"privateNetwork","Tailscale","detail","Private connection detected.",
+                        "links",new JSONArray().put(json("name","Tailscale","url","https://tailscale.com/download"))
+                                .put(json("name","Unsafe","url","http://bad.invalid")));
+            }
+            if("hosting".equals(path)){
+                plans++;
+                return json("plans",new JSONArray().put(json("id","aws","name","AWS Lightsail"))
+                        .put(json("id","gcp","name","Google Cloud"))
+                        .put(json("id","vps","name","Your Linux host"))
+                        .put(json("id","oracle","name","Oracle Cloud","estimate","Check the console for current costs.")));
+            }
+            if("setup/host".equals(path)){
+                hostRequest=body;
+                return json("script","# mock installer","steps",new JSONArray().put("Review the price.").put("Install in your own account."),
+                        "consoleURL","oracle".equals(body.optString("provider"))?"https://cloud.oracle.com/":"http://bad.invalid",
+                        "cleanup","Remove the server and review your billing.");
+            }
+            if(failAccount&&"setup".equals(path)||failScan&&"setup/scan".equals(path))throw new IOException();
+            if("setup/login".equals(path)&&"logout".equals(body.optString("action")))signedIn=false;
+            if("setup/starter".equals(path)){
+                if(body!=null&&"cancel".equals(body.optString("action"))){
+                    stops++;return starter("failed",installID).put("detail","Download paused. Select this model to resume.");
+                }
+                if(body!=null){
+                    installs++;
+                    installID=body.optString("id","small");
+                    return starter("installing",installID);
+                }
+                reads++;
+                if(failInstall)return starter("failed",installID).put("detail","Free up space.");
+                JSONObject ready=json("id","starter","name","Pocket","model",installID,"provider","starter","ready",true,"local",true);
+                state.getJSONArray("profiles").put(ready);
+                state.put("defaultModel","starter").put("rev",state.optLong("rev")+1);
+                return starter("ready",installID);
+            }
+            if("setup/catalog".equals(path)&&body.has("key")){
+                modelQueries++;
+                assertFalse(state.optBoolean("localOnly"));
+                assertEquals(REF,body.optString("baseURL"));
+                assertEquals("compatible",body.optString("provider"));
+                if(beforeModelReply!=null){Runnable r=beforeModelReply;beforeModelReply=null;r.run();}
+                if(failCatalog)throw new IOException("Unsafe provider detail "+body.optString("key"));
+                String name=body.optString("key").endsWith("second")?"Second":"First";
+                return json("provider","compatible","models",new JSONArray()
+                        .put(json("id","base","name",name,"efforts",new JSONArray().put("off").put("low").put("high").put("max"),
+                                "defaultEffort","low","source","provider"))
+                        .put(json("id","new","name","Next","efforts",new JSONArray().put("off").put("high"),"defaultEffort","off")));
+            }
+            if("action".equals(path)&&"profile".equals(body.optString("action")))savedKey=body.optString("key");
+            if("voice/catalog".equals(path)){
+                voiceQueries++;
+                assertFalse(state.optBoolean("localOnly"));
+                assertEquals("elevenlabs",body.optString("provider"));
+                if(beforeVoiceReply!=null){Runnable r=beforeVoiceReply;beforeVoiceReply=null;r.run();}
+                if(failCatalog)throw new IOException("Unsafe provider detail "+body.optString("key"));
+                boolean next=body.has("cursor");
+                String name=body.optString("key").endsWith("second")?"Pearl":"Rose";
+                return json("models",new JSONArray().put("flash").put("studio"),"next",next?"":"next",
+                        "voices",new JSONArray().put(json("id","fish:ignored","name","Wrong service"))
+                        .put(json("id","elevenlabs:"+name,"name",name))
+                        .put(json("id",next?"elevenlabs:River":"elevenlabs:"+name,"name",next?"River":name)));
+            }
+            if("voice/key".equals(path)){
+                assertEquals("elevenlabs",body.optString("provider"));
+                voiceKey=body.getString("key");return call(client,"voice/settings",null);
+            }
+            if("voice/settings".equals(path)&&!voiceKey.isEmpty()){
+                if(body!=null){
+                    assigned=body.optString("assigned");
+                    voiceModel=body.getJSONObject("options").getJSONObject("elevenlabs").getString("model");
+                }
+                return json("providers",new JSONArray().put(json("id","elevenlabs","name","ElevenLabs",
+                        "ready",true,"configured",true,"tts",true,"models",new JSONArray().put("flash").put("studio"))));
+            }
+            return super.call(client,path,body);
+        }
+    }
+
+    private OnboardingPeer standalone()throws Exception{
+        installOffice();activity.deviceOffice=true;
+        OnboardingPeer peer=new OnboardingPeer(activity.state);
+        activity.setup=new FirstRun(activity,peer);
+        return peer;
+    }
+    private EditText setupKey(){return require(EditText.class,e->"setup-key".equals(e.getTag()));}
+    private void debounce()throws Exception{
+        shadowOf(Looper.getMainLooper()).idleFor(600,TimeUnit.MILLISECONDS);settleSetup();
+    }
+    private void provider() throws Exception {
+        assertTrue(activity.setup.offer());settleSetup();
+        tap(action("Models and providers"));chooseResult("Providers","Refuseless");
+    }
+    private void voiceProvider() throws Exception {
+        tap(action("Browse voices"));settleSetup();choose("Playback · ","ElevenLabs");
+    }
+    private void noChoice(String prefix){
+        assertNull(locate(activity.frame,Button.class,v->v.getText().toString().startsWith(prefix)));
+    }
+
+    @Test public void freshInstallNeedsNoAccountAndOpensAfterVerifiedDownload()throws Exception{
+        OnboardingPeer peer=standalone();
+        peer.failAccount=true;
+        assertTrue(activity.setup.offer());settleSetup();
+        assertEquals(0,peer.installs);
+        assertFalse(activity.setup.hostPlayback());
+        noChoice("Advanced connection");
+        assertNotNull(require(TextView.class,v->v.getText().toString().contains("500 MB")));
+        installOfflineVoice();draw("android-fresh-install");
+        tap(action("Download & start"));settleSetup();
+        assertEquals(1,peer.installs);
+        assertEquals("small",peer.installID);
+        assertNotNull(require(TextView.class,t->t.getText().toString().contains("25%")));
+        draw("android-installing");
+        shadowOf(Looper.getMainLooper()).idleFor(1300,TimeUnit.MILLISECONDS);settleSetup();
+        assertEquals(1,peer.reads);
+        assertEquals("office",activity.route);
+        assertEquals("starter",activity.model);assertEquals("starter",peer.fast);
+        assertFalse(activity.setup.hostPlayback());
+        assertFalse(peer.requests.contains("action/localOnly"));
+        assertFalse(peer.requests.contains("action/test"));
+        assertTrue(activity.getPreferences(Context.MODE_PRIVATE).getBoolean(activity.setup.preferenceKey(),false));
+        draw("android-local-office");
+    }
+
+    @Test public void alternateDownloadFailureIsRecoverableAndNeverRepeatsThePost()throws Exception{
+        OnboardingPeer peer=standalone();
+        peer.failInstall=true;
+        assertTrue(activity.setup.offer());settleSetup();
+        tap(action("Choose another local model"));
+        AlertDialog choices=ShadowAlertDialog.getLatestAlertDialog();
+        Button full=locate(choices.getWindow().getDecorView(),Button.class,b->b.getText().toString().startsWith("Full · 900 MB"));
+        assertNotNull(full);tap(full);
+        assertEquals(0,peer.installs);
+        tap(action("Download & start"));settleSetup();
+        assertEquals("full",peer.installID);
+        shadowOf(Looper.getMainLooper()).idleFor(1500,TimeUnit.MILLISECONDS);settleSetup();
+        assertEquals(1,peer.installs);assertTrue(activity.setup.active());
+        assertNotNull(action("Retry download"));
+        shadowOf(Looper.getMainLooper()).idleFor(3000,TimeUnit.MILLISECONDS);settleSetup();
+        assertEquals(1,peer.reads);assertEquals(1,peer.installs);
+        peer.failInstall=false;tap(action("Retry download"));settleSetup();
+        tap(action("Set up later"));shadowOf(Looper.getMainLooper()).idleFor(3000,TimeUnit.MILLISECONDS);settleSetup();
+        assertEquals(1,peer.reads);assertEquals(2,peer.installs);assertEquals("full",peer.installID);
+    }
+
+    @Test public void readyLocalProfileWinsEvenWhenACloudAccountAndStarterAreAvailable()throws Exception{
+        OnboardingPeer peer=standalone();
+        peer.signedIn=true;peer.available=true;
+        JSONObject local=json("id","ready","name","Available here","model","on-device","ready",true,"local",true);
+        JSONObject hosted=json("id","hosted","name","Remote","ready",true,"local",false);
+        for(JSONObject state:new JSONObject[]{activity.state,peer.state}){
+            state.getJSONArray("profiles").put(hosted).put(local);
+            state.put("defaultModel","ready");
+        }
+        assertTrue(activity.setup.offer());settleSetup();
+        noChoice("Download & start");
+        installOfflineVoice();draw("android-local-ready");
+        tap(action("Start with this model"));settleSetup();
+        assertEquals("ready",peer.fast);assertEquals("ready",activity.model);
+        assertEquals(0,peer.installs);assertTrue(peer.state.optBoolean("localOnly"));
+    }
+
+    @Test public void pastedKeyNeedsConsentOnceAndTracksEachModelsOwnReasoning()throws Exception{
+        OnboardingPeer peer=standalone();provider();
+        setupKey().setText("abl_demo_first");setupKey().setText("abl_demo_second");
+        assertEquals(0,peer.modelQueries);debounce();assertEquals(0,peer.modelQueries);
+        confirmSetup(true);settleSetup();
+        assertEquals(1,peer.modelQueries);
+        assertNotNull(action("Model · Second"));assertNotNull(action("Reasoning · Automatic (low)"));
+        choose("Reasoning · ","max");
+        choose("Model · ","Next");assertNotNull(action("Reasoning · Automatic (off)"));
+        choose("Reasoning · ","high");
+        assertTrue(peer.savedKey.isEmpty());
+        assertFalse(activity.getPreferences(Context.MODE_PRIVATE).getAll().toString().contains("abl_demo"));
+        tap(action("Save new profile"));settleSetup();
+        assertEquals("abl_demo_second",peer.savedKey);assertEquals("high",peer.effort);
+        assertFalse(peer.requests.contains("action/test"));
+        assertEquals(1,java.util.Collections.frequency(peer.requests,"action/localOnly"));
+    }
+
+    @Test public void supersededCatalogAndFailedRetryCannotSaveStaleResultsOrRevealTheKey()throws Exception{
+        OnboardingPeer peer=standalone();
+        activity.state.put("localOnly",false);peer.state.put("localOnly",false);provider();
+        peer.beforeModelReply=()->activity.ui.post(()->setupKey().setText("abl_demo_second"));
+        setupKey().setText("abl_demo_first");debounce();noChoice("Model · First");debounce();
+        assertEquals(2,peer.modelQueries);assertNotNull(action("Model · Second"));
+        peer.failCatalog=true;setupKey().setText("abl_secret_test");noChoice("Save new profile");debounce();
+        noChoice("Model · Second");noChoice("Save new profile");
+        assertNotNull(require(TextView.class,v->v.getText().toString().startsWith("Couldn’t load models")));
+        assertNull(locate(activity.frame,TextView.class,t->!(t instanceof EditText)&&t.getText().toString().contains("abl_secret")));
+        setupKey().setText("abl_leave_before_lookup");activity.setup.background();debounce();
+        assertEquals(3,peer.modelQueries);assertEquals(0,setupKey().length());assertTrue(peer.savedKey.isEmpty());
+    }
+
+    @Test public void voiceCatalogIsStatelessPagedAndBindsTheSelectedVersionOnlyWithConsent()throws Exception{
+        OnboardingPeer peer=standalone();
+        assertTrue(activity.setup.offer());settleSetup();voiceProvider();
+        setupKey().setText("fake-voice-first");debounce();assertEquals(0,peer.voiceQueries);
+        confirmSetup(true);settleSetup();assertEquals(2,peer.voiceQueries);
+        assertNotNull(action("Voice · Rose"));noChoice("Preview voice");
+        choose("Voice model · ","studio");
+        noChoice("More voices");assertEquals(2,peer.voiceQueries);
+        assertTrue(peer.voiceKey.isEmpty());assertTrue(peer.assigned.isEmpty());
+        choose("Voice · ","River");assertNotNull(action("Voice model · studio"));
+        tap(action("Connect & use this voice"));settleSetup();
+        assertEquals("fake-voice-first",peer.voiceKey);assertEquals("elevenlabs:River",peer.assigned);
+        assertEquals("studio",peer.voiceModel);assertTrue(activity.setup.hostPlayback());
+        assertTrue(activity.setup.active());assertNotNull(action("Download & start"));
+        assertNotNull(require(TextView.class,t->t.getText().toString().startsWith("Voice saved.")));
+        assertEquals(1,java.util.Collections.frequency(peer.requests,"action/localOnly"));
+    }
+
+    @Test public void editingVoiceKeysRejectsLateRepliesAndFailedCatalogLeavesNothingToConnect()throws Exception{
+        OnboardingPeer peer=standalone();
+        activity.state.put("localOnly",false);peer.state.put("localOnly",false);
+        assertTrue(activity.setup.offer());settleSetup();voiceProvider();
+        peer.beforeVoiceReply=()->activity.ui.post(()->setupKey().setText("fake-voice-second"));
+        setupKey().setText("fake-voice-first");debounce();noChoice("Voice · Rose");debounce();
+        assertTrue(peer.voiceQueries>=3&&peer.voiceQueries<=4);assertNotNull(action("Voice · Pearl"));
+        peer.failCatalog=true;setupKey().setText("fake-voice-third");debounce();
+        noChoice("Connect & use");noChoice("Voice · ");assertTrue(peer.voiceKey.isEmpty());
+        assertNotNull(require(TextView.class,v->v.getText().toString().startsWith("Couldn’t load voices")));
+        tap(action("Back to connections"));settleSetup();
+        assertTrue(peer.assigned.isEmpty());
+    }
+
+    @Test public void officialBrowserLoginOpensOnlyOnRequestAndResumesWithOfficeStatus()throws Exception{
+        OnboardingPeer peer=standalone();peer.browser=true;
+        assertTrue(activity.setup.offer());settleSetup();
+        assertNull(shadowOf(activity).getNextStartedActivity());
+        tap(action("Sign in with ChatGPT"));settleSetup();
+        assertFalse(peer.requests.contains("setup/login/start"));assertNull(shadowOf(activity).getNextStartedActivity());
+        confirmSetup(true);settleSetup();
+        android.content.Intent opened=shadowOf(activity).getNextStartedActivity();
+        assertNotNull(opened);assertEquals(peer.authorization,opened.getDataString());
+        assertNotNull(action("Open OpenAI sign-in"));
+        activity.setup.background();activity.setup.foreground();settleSetup();
+        assertNull(shadowOf(activity).getNextStartedActivity());
+        tap(action("Open OpenAI sign-in"));assertNotNull(shadowOf(activity).getNextStartedActivity());
+        peer.pending=false;peer.signedIn=true;
+        activity.setup.background();activity.setup.foreground();settleSetup();
+        assertNotNull(action("Continue with ChatGPT"));tap(action("Advanced"));
+        tap(action("Sign out of ChatGPT"));confirmSetup(true);settleSetup();
+        assertFalse(peer.signedIn);assertNotNull(action("Sign in with ChatGPT"));
+        assertFalse(activity.getPreferences(Context.MODE_PRIVATE).getAll().toString().contains("sample_nonce"));
+    }
+
+    @Test public void credentialsAndBrowserRedirectsAreBoundToTheirSelectedService()throws Exception{
+        OnboardingPeer peer=standalone();String valid=peer.authorization;
+        assertTrue(FirstRun.browserLink(valid));
+        assertTrue(FirstRun.browserLink(valid.replace("dynamic_agent_client","oaiapp_ABC")));
+        for(String bad:new String[]{valid.replace("auth.openai.com","evil.invalid"),valid.replace("127.0.0.1","127.0.0.2"),
+                valid.replace("callback","callback%3Fbad"),valid.replace("auth.openai.com","auth.openai.com@evil.invalid"),
+                valid.replace("S256","plain"),valid.replace("dynamic_agent_client","other"),valid+"&redirect_uri=bad",valid+"&redirect%5Furi=bad",
+                valid.replace("34341","0"),valid.replace("34341","65536"),valid+"#test"})
+            assertFalse(FirstRun.browserLink(bad));
+        assertTrue(SetupChoices.automaticCatalog("refuseless","compatible",OnboardingPeer.REF));
+        assertFalse(SetupChoices.automaticCatalog("refuseless","compatible",OnboardingPeer.REF+".invalid"));
+        assertFalse(SetupChoices.automaticCatalog("compatible","compatible",OnboardingPeer.REF));
+        assertFalse(SetupChoices.automaticCatalog("refuseless","openai",OnboardingPeer.REF));
+        peer.scan.getJSONArray("providers").getJSONObject(0).put("baseURL","https://bad.invalid/v1");
+        activity.state.put("localOnly",false);peer.state.put("localOnly",false);
+        provider();setupKey().setText("abl_demo_first");debounce();tap(action("Find models"));settleSetup();
+        assertEquals(0,peer.modelQueries);assertTrue(peer.savedKey.isEmpty());
+    }
+
+    @Test public void installedOfflineVoicesPreferExactLocaleThenQualityAndLatency(){
+        java.util.Locale here=java.util.Locale.UK;
+        java.util.Set<String> installed=java.util.Collections.emptySet();
+        android.speech.tts.Voice high=new android.speech.tts.Voice("high",here,500,100,false,installed);
+        android.speech.tts.Voice slow=new android.speech.tts.Voice("slow",here,500,400,false,installed);
+        android.speech.tts.Voice low=new android.speech.tts.Voice("low",here,100,100,false,installed);
+        android.speech.tts.Voice remote=new android.speech.tts.Voice("remote",here,600,10,true,installed);
+        android.speech.tts.Voice american=new android.speech.tts.Voice("american",java.util.Locale.US,600,10,false,installed);
+        android.speech.tts.Voice missing=new android.speech.tts.Voice("missing",here,600,10,false,
+                java.util.Collections.singleton(android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED));
+        java.util.List<android.speech.tts.Voice> results=SetupChoices.offlineVoices(Arrays.asList(slow,remote,low,missing,american,high),here);
+        assertEquals(Arrays.asList(high,slow,low,american),results);
+        assertSame(high,SetupChoices.preferredVoice(results,"",here));
+        assertSame(low,SetupChoices.preferredVoice(results,"low",here));
+        assertNull(SetupChoices.preferredVoice(results,"",java.util.Locale.KOREA));
+    }
+
+    @Test public void privateNetworkAndHostSetupAreOptionalAndNeverDeployOrShareCredentials()throws Exception{
+        OnboardingPeer peer=standalone();peer.browser=true;
+        assertTrue(activity.setup.offer());settleSetup();
+        assertEquals(0,peer.networkChecks);assertEquals(0,peer.plans);
+        installOfflineVoice();draw("android-on-device");
+        tap(action("Keep working while I’m away"));settleSetup();
+        assertEquals(1,peer.networkChecks);assertEquals(1,peer.plans);
+        assertNull(peer.hostRequest);
+        assertNotNull(action("Connect an existing office"));
+        tap(action("Set up a VPN"));
+        assertNotNull(action("Tailscale  ↗"));noChoice("Unsafe");
+        draw("android-away");
+        tap(action("Oracle Cloud"));assertNotNull(action("Prepare setup instructions"));
+        assertNull(peer.hostRequest);
+        tap(action("Prepare setup instructions"));settleSetup();
+        assertEquals("oracle",peer.hostRequest.getString("provider"));
+        assertEquals("arm64",peer.hostRequest.getString("arch"));
+        assertEquals("",peer.hostRequest.getString("domain"));
+        assertEquals(3,peer.hostRequest.length());
+        assertNotNull(action("Open provider console  ↗"));
+        draw("android-host-instructions");
+        tap(action("Review install script"));
+        AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(locate(dialog.getWindow().getDecorView(),TextView.class,t->t.getText().toString().contains("mock installer")));
+        dialog.dismiss();
+        tap(action("Connect an existing office"));
+        AlertDialog paste=ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(locate(paste.getWindow().getDecorView(),EditText.class,e->"Paste device link".contentEquals(e.getHint())));
+        paste.dismiss();
+        assertEquals(0,peer.installs);assertNull(shadowOf(activity).getNextStartedActivity());
+        assertTrue(peer.state.getBoolean("localOnly"));
+    }
+
+    @Test public void hostInstructionsSupportPrivateMachinesAndValidateOptionalDomain()throws Exception{
+        OnboardingPeer peer=standalone();activity.show("setup");layout();
+        tap(action("Keep working while I’m away"));settleSetup();
+        assertNotNull(action("Google Cloud"));assertNotNull(action("AWS Lightsail"));tap(action("Your Linux host"));
+        tap(action("Advanced"));EditText input=require(EditText.class,e->"setup-domain".equals(e.getTag()));
+        input.setText("https://office.example.com/wrong");
+        tap(action("Prepare setup instructions"));settleSetup();assertNull(peer.hostRequest);
+        input=require(EditText.class,e->"setup-domain".equals(e.getTag()));input.setText("office.example.com");
+        tap(action("Prepare setup instructions"));settleSetup();
+        assertEquals("office.example.com",peer.hostRequest.getString("domain"));
+        assertEquals("vps",peer.hostRequest.getString("provider"));
+        assertEquals("amd64",peer.hostRequest.getString("arch"));
+        noChoice("Open provider console");
+        tap(action("Set up later"));assertEquals("setup",activity.route);
+    }
+
+    @Test public void hostLinksAndPinnedVpnInvitationsUseAnExactAllowList()throws Exception{
+        assertTrue(SetupAway.safeLink("https://console.cloud.google.com/compute/instances"));
+        assertTrue(SetupAway.safeLink("https://tailscale.com/download"));
+        for(String url:new String[]{"http://tailscale.com","https://www.wireguard.com@bad.invalid","https://console.cloud.google.com.evil.invalid/",
+                "https://github.com:8443","https://aws.amazon.com//evil.invalid","javascript:evil()","https://name@aws.amazon.com"})
+            assertFalse(SetupAway.safeLink(url));
+        String pin=String.join("",java.util.Collections.nCopies(64,"a")),ticket=java.util.Base64.getUrlEncoder()
+                .withoutPadding().encodeToString(new byte[32]);
+        for(String ip:new String[]{"100.63.255.255","100.64.0.1","100.127.255.254","100.128.0.1"}){
+            String origin="https://"+ip+":8443";
+            JSONObject value=json("origin",origin,"pin",pin,"ticket",ticket);
+            String link="agency://connect#"+java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(value.toString().getBytes(StandardCharsets.UTF_8));
+            if(ip.startsWith("100.64")||ip.startsWith("100.127"))assertEquals(origin,OfficeLinks.parse(link).origin);
+            else assertThrows(IOException.class,()->OfficeLinks.parse(link));
+        }
+    }
+
+    @Test public void offlineDictationUsesAnInstalledDialectAndNeverFallsBackToRemoteCapture(){
+        assertEquals("en-GB",DeviceSpeech.matchingLanguage(Arrays.asList("fr-FR","en-US","en_GB"),java.util.Locale.UK));
+        assertEquals("en-US",DeviceSpeech.matchingLanguage(Arrays.asList("fr-FR","en-US"),java.util.Locale.UK));
+        assertEquals("",DeviceSpeech.matchingLanguage(Arrays.asList("fr-FR","en-US"),java.util.Locale.KOREA));
+        android.content.Intent request=DeviceSpeech.intent("en-GB");
+        assertEquals("en-GB",request.getStringExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE));
+        assertTrue(request.getBooleanExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,false));
+    }
+
+    @Test public void onDeviceScanOffersOnlyRealLoopbackModelsAndSkipsCloudAliases()throws Exception{
+        OnboardingPeer peer=standalone();
+        JSONObject row=json("id","ollama","provider","ollama","method","local","name","Ollama",
+                "baseURL","http://127.0.0.1:11434","models",new JSONArray()
+                        .put(json("id","hosted:cloud")).put(json("id","embed-only")).put(json("id","local-model","name","Installed")));
+        peer.scan.getJSONArray("providers").put(row);
+        assertTrue(activity.setup.offer());settleSetup();
+        noChoice("Download & start");
+        assertNotNull(require(TextView.class,v->v.getText().toString().startsWith("Installed")));
+        assertFalse(peer.requests.contains("action/profile"));
+        assertFalse(peer.requests.contains("action/test"));
+        assertEquals("local-model",SetupChoices.installedModel(row).getString("id"));
+        row.put("baseURL","https://unrelated.invalid");
+        assertNull(SetupChoices.installedModel(row));
+    }
+
+    @Test public void scanCanRecoverAndVoiceKeysUseTheSameChecksWhenOpenedFromSettings()throws Exception{
+        OnboardingPeer peer=standalone();peer.failScan=true;
+        assertTrue(activity.setup.offer());settleSetup();
+        assertNotNull(action("Advanced"));assertNotNull(action("Scan again"));
+        peer.failScan=false;tap(action("Scan again"));settleSetup();assertNotNull(action("Download & start"));
+        tap(action("Set up later"));
+        activity.setup.openVoice("elevenlabs");settleSetup();
+        setupKey().setText("abl_example_wrong_service");debounce();
+        assertEquals(0,peer.voiceQueries);assertTrue(peer.voiceKey.isEmpty());
+        assertNotNull(require(TextView.class,v->v.getText().toString().contains("Choose Refuseless")));
+    }
+
+    @Test public void aChatAppHintNeverClaimsTheUserHasSignedIn()throws Exception{
+        OnboardingPeer peer=standalone();peer.browser=true;
+        android.content.pm.PackageInfo app=new android.content.pm.PackageInfo();
+        app.packageName="com.openai.chatgpt";app.applicationInfo=new android.content.pm.ApplicationInfo();
+        app.applicationInfo.packageName=app.packageName;app.applicationInfo.enabled=true;
+        shadowOf(activity.getPackageManager()).installPackage(app);
+        assertTrue(activity.setup.offer());settleSetup();
+        assertNotNull(require(TextView.class,t->t.getText().toString().startsWith("ChatGPT is installed.")));
+        assertNotNull(action("Sign in with ChatGPT"));noChoice("Continue with ChatGPT");
+        assertNull(shadowOf(activity).getNextStartedActivity());assertFalse(peer.signedIn);
+    }
+
+    private static byte[] wavFixture(int hz,int channels,int seconds){
+        int length=hz*channels*seconds*2;
+        return java.nio.ByteBuffer.allocate(44+length).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(0x46464952).putInt(36+length).putInt(0x45564157).putInt(0x20746d66).putInt(16)
+                .putShort((short)1).putShort((short)channels).putInt(hz).putInt(hz*channels*2)
+                .putShort((short)(channels*2)).putShort((short)16).putInt(0x61746164).putInt(length).array();
+    }
+
+    private static byte[] imageFixture(){
+        Bitmap sample=Bitmap.createBitmap(1920,960,Bitmap.Config.ARGB_8888);
+        try{
+            sample.eraseColor(0xFF88AA22);
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+            assertTrue(sample.compress(Bitmap.CompressFormat.PNG,100,out));return out.toByteArray();
+        }finally{sample.recycle();}
+    }
+
+    private OnboardingPeer withMedia(String id)throws Exception{
+        OnboardingPeer peer=standalone();
+        activity.state.getJSONArray("profiles").put(json("id","starter","model",id,"provider","starter",
+                "name","Local model","local",true,"ready",true));
+        activity.state.put("defaultModel","starter");
+        activity.model="starter";activity.brief="Save this thought.";
+        activity.show("office");layout();
+        return peer;
+    }
+
+    private void chooseNote(String action){
+        tap(require(Button.class,b->"Add a field note on this device".contentEquals(b.getContentDescription())));
+        AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
+        Button source=locate(dialog.getWindow().getDecorView(),Button.class,b->action.contentEquals(b.getText()));
+        assertNotNull(source);tap(source);
+        org.robolectric.shadows.ShadowActivity.IntentForResult pick=shadowOf(activity).getNextStartedActivityForResult();
+        assertEquals(FieldNotes.PICK,pick.requestCode);
+        assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT,pick.intent.getAction());
+        assertTrue(pick.intent.getBooleanExtra(android.content.Intent.EXTRA_LOCAL_ONLY,false));
+    }
+
+    private void deliverNote(byte[] data)throws Exception{
+        android.net.Uri file=android.net.Uri.parse("content://agency.test/selected");
+        shadowOf(activity.getContentResolver()).registerInputStream(file,new java.io.ByteArrayInputStream(data));
+        activity.onActivityResult(FieldNotes.PICK,android.app.Activity.RESULT_OK,new android.content.Intent().setData(file));
+        settleSetup();
+    }
+
+    @Test public void photoBecomesAnEditableLocalObservationOnlyAfterReview()throws Exception{
+        OnboardingPeer peer=withMedia("qwen-light");
+        draw("android-field-note");
+        chooseNote("Describe a photo");
+        deliverNote(imageFixture());
+        assertNotNull(peer.noteRequest);assertEquals("image",peer.noteRequest.getString("kind"));
+        assertEquals(3,peer.noteRequest.length());assertFalse(peer.noteRequest.getString("prompt").contains(activity.brief));
+        byte[] payload=android.util.Base64.decode(peer.noteRequest.getString("data"),android.util.Base64.NO_WRAP);
+        assertEquals(0xff,payload[0]&255);assertEquals(0xd8,payload[1]&255);
+        android.graphics.BitmapFactory.Options bounds=new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds=true;
+        android.graphics.BitmapFactory.decodeByteArray(payload,0,payload.length,bounds);
+        assertEquals(1280,bounds.outWidth);assertEquals(640,bounds.outHeight);
+        assertEquals("Save this thought.",activity.brief);
+        AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
+        EditText review=locate(dialog.getWindow().getDecorView(),EditText.class,t->"Observation".contentEquals(t.getHint()));
+        assertNotNull(review);assertEquals("Test observation",review.getText().toString());
+        review.setText("Reviewed text");
+        tap(locate(dialog.getWindow().getDecorView(),Button.class,b->"Add to brief".contentEquals(b.getText())));
+        assertEquals("Save this thought.\n\nPhoto observation\nReviewed text",activity.brief);
+        assertFalse(peer.requests.contains("action/run"));
+        assertFalse(activity.getPreferences(Context.MODE_PRIVATE).getAll().toString().contains("Reviewed text"));
+    }
+
+    @Test public void wavObservationNeverRunsOnALinkedOfficeOrAfterAChangedModel()throws Exception{
+        OnboardingPeer peer=withMedia("lfm-omni");
+        chooseNote("Transcribe a WAV");deliverNote(wavFixture(16000,1,1));
+        assertEquals("audio",peer.noteRequest.getString("kind"));
+        AlertDialog review=ShadowAlertDialog.getLatestAlertDialog();
+        review.dismiss();layout();assertEquals("Save this thought.",activity.brief);
+        peer.noteRequest=null;
+        chooseNote("Transcribe a WAV");activity.model="review";deliverNote(wavFixture(16000,1,1));
+        assertNull(peer.noteRequest);assertEquals("Save this thought.",activity.brief);
+        activity.deviceOffice=false;activity.model="starter";activity.show("office");layout();
+        assertNull(locate(activity.frame,Button.class,b->"Add a field note on this device".contentEquals(b.getContentDescription())));
+        activity.deviceOffice=true;activity.state.put("defaultModel","review");activity.show("office");layout();
+        assertNull(locate(activity.frame,Button.class,b->"Add a field note on this device".contentEquals(b.getContentDescription())));
+    }
+
+    @Test public void wavAndFileLimitsRejectUnsafeOrUnsupportedMediaBeforeTheOffice()throws Exception{
+        byte[] audio=wavFixture(48000,2,3);
+        assertArrayEquals(audio,FieldNotes.wav(audio));
+        byte[] compressed=audio.clone();compressed[20]=3;
+        byte[] wrongDepth=audio.clone();wrongDepth[34]=8;
+        byte[] truncated=audio.clone();truncated[40]=127;
+        for(byte[] bad:new byte[][]{compressed,wrongDepth,truncated,new byte[4],wavFixture(7999,1,2),
+                wavFixture(48001,1,2),wavFixture(16000,3,2),wavFixture(8000,1,31)})
+            assertThrows(IOException.class,()->FieldNotes.wav(bad));
+        assertEquals(44+30*2*16000,FieldNotes.wav(wavFixture(16000,1,30)).length);
+        assertThrows(IOException.class,()->FieldNotes.bounded(new java.io.ByteArrayInputStream(new byte[5*1024*1024+1])));
+        OnboardingPeer peer=withMedia("lfm-omni");
+        chooseNote("Transcribe a WAV");deliverNote(compressed);
+        assertNull(peer.noteRequest);assertEquals("Save this thought.",activity.brief);
+    }
+
+    @Test public void setupUsesTheInstalledOfflineVoiceWithoutRecording()throws Exception{
+        OnboardingPeer peer=standalone();peer.browser=true;
+        assertTrue(activity.setup.offer());settleSetup();
+        installOfflineVoice();
+        tap(action("Download & start"));settleSetup();
+        shadowOf(Looper.getMainLooper()).idleFor(1300,TimeUnit.MILLISECONDS);settleSetup();
+        assertEquals("office",activity.route);
+        assertEquals("native-local",activity.setup.localVoice());
+        assertFalse(activity.setup.hostPlayback());
+        assertFalse(activity.voice.floating());
+        assertNull(shadowOf(activity).getLastRequestedPermission());
+    }
+
+    private void installOfflineVoice()throws Exception{
+        org.robolectric.shadows.ShadowTextToSpeech.addVoice(new android.speech.tts.Voice("native-local",java.util.Locale.getDefault(),
+                500,100,false,java.util.Collections.emptySet()));
+        android.speech.tts.TextToSpeech engine=org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+        assertNotNull(engine);
+        shadowOf(engine).getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS);
+        settleSetup();
+    }
+
+    @Test public void quickConnectionIsOneExplicitSaveAndTestWithNoGenerationOnCancel()throws Exception{
+        OnboardingPeer peer=standalone();activity.state.put("localOnly",false);peer.state.put("localOnly",false);
+        provider();setupKey().setText("abl_demo_first");debounce();
+        tap(action("Connect & start"));confirmSetup(false);settleSetup();
+        assertTrue(peer.savedKey.isEmpty());assertFalse(peer.requests.contains("action/test"));
+        tap(action("Connect & start"));confirmSetup(true);settleSetup();settleSetup();
+        assertEquals("abl_demo_first",peer.savedKey);assertEquals(1,java.util.Collections.frequency(peer.requests,"action/test"));
+        assertEquals("office",activity.route);assertEquals(peer.profile,activity.model);assertEquals(peer.profile,peer.fast);
+        assertFalse(activity.setup.hostPlayback());assertFalse(peer.requests.contains("action/run"));
+    }
+
+    @Test public void offlineCachedModelsCannotBecomeTheRecommendedLocalChoice()throws Exception{
+        OnboardingPeer peer=standalone();
+        JSONObject cached=json("id","local","provider","ollama","local",true,"ready",true,"model","old");
+        activity.state.put("profiles",new JSONArray().put(cached));
+        peer.scan.getJSONArray("providers").put(json("id","ollama","profileID","local","provider","ollama",
+                "baseURL","http://127.0.0.1:11434","method","local","live",false,
+                "models",new JSONArray().put(json("id","old","name","Stale model"))));
+        assertTrue(activity.setup.offer());settleSetup();
+        assertNotNull(action("Download & start"));noChoice("Start with this model");
+    }
+
+    @Test public void delayedBrowserAuthorizationRespectsDenialAndOpensExactlyOnce()throws Exception{
+        OnboardingPeer peer=standalone();peer.browser=true;peer.initializing=true;
+        assertTrue(activity.setup.offer());settleSetup();
+        tap(action("Sign in with ChatGPT"));confirmSetup(false);settleSetup();
+        assertFalse(peer.pending);assertTrue(peer.state.getBoolean("localOnly"));
+        tap(action("Sign in with ChatGPT"));confirmSetup(true);settleSetup();
+        assertTrue(peer.pending);assertNull(shadowOf(activity).getNextStartedActivity());
+        peer.initializing=false;shadowOf(Looper.getMainLooper()).idleFor(2700,TimeUnit.MILLISECONDS);settleSetup();
+        assertEquals(peer.authorization,shadowOf(activity).getNextStartedActivity().getDataString());
+        shadowOf(Looper.getMainLooper()).idleFor(2700,TimeUnit.MILLISECONDS);settleSetup();
+        assertNull(shadowOf(activity).getNextStartedActivity());
+        tap(action("Cancel sign-in"));settleSetup();assertFalse(peer.pending);
+    }
+
+    @Test public void savedProviderCanRecheckAnotherKeyWithoutOverwritingTheExistingConnection()throws Exception{
+        OnboardingPeer peer=standalone();peer.state.put("localOnly",false);activity.state.put("localOnly",false);
+        peer.scan.getJSONArray("providers").getJSONObject(0).put("configured",true).put("live",false)
+                .put("models",new JSONArray().put(json("id","cached","name","Saved model")));
+        provider();tap(action("Use a different key"));
+        setupKey().setText("abl_demo_second");debounce();
+        assertEquals(1,peer.modelQueries);assertNotNull(action("Model · Second"));
+        tap(action("Back to connections"));settleSetup();assertTrue(peer.savedKey.isEmpty());
+        assertFalse(peer.requests.contains("action/test"));
+    }
+
+    private static final class ScheduleSink implements RepeatWork.Submit {
+        final MainActivity a;
+        final ArrayList<JSONObject> sent=new ArrayList<>();
+        ScheduleSink(MainActivity activity){a=activity;}
+        public void send(JSONObject body,java.util.function.Consumer<JSONObject> done){
+            sent.add(body);
+            try{
+                if("schedule".equals(body.getString("action"))){
+                    JSONObject schedule=new JSONObject(body.getJSONObject("schedule").toString()).put("id","repeat");
+                    a.state.put("schedules",new JSONArray().put(schedule));
+                }else{
+                    JSONObject old=OfficeClient.item(a.state,"schedules",body.getString("id"));
+                    old.put("paused",!old.getBoolean("paused"));
+                }
+                if(done!=null)done.accept(json("id","repeat"));
+                a.redraw();
+            }catch(Exception invalid){throw new AssertionError(invalid);}
+        }
+    }
+
+    private ScheduleSink repeatable()throws Exception{
+        installOffice();activity.deviceOffice=true;
+        JSONObject original=activity.find("jobs","example");
+        original.put("owner","owner").put("brief","Review the checkout and flag changes.").put("budget",12000);
+        ScheduleSink sink=new ScheduleSink(activity);activity.repeats=new RepeatWork(activity,sink);
+        activity.show("run/example");layout();
+        return sink;
+    }
+
+    private static Button modalButton(AlertDialog dialog,String text){
+        Button button=locate(dialog.getWindow().getDecorView(),Button.class,b->text.contentEquals(b.getText()));
+        assertNotNull(text,button);return button;
+    }
+
+    private void chooseCadence(AlertDialog dialog,String from,String to){
+        tap(modalButton(dialog,from));
+        AlertDialog popup=ShadowAlertDialog.getLatestAlertDialog();
+        ListView list=popup.getListView();
+        for(int i=0;i<list.getCount();i++)if(to.contentEquals(list.getItemAtPosition(i).toString())){
+            list.performItemClick(list.getAdapter().getView(i,null,list),i,list.getItemIdAtPosition(i));layout();return;
+        }
+        fail("Missing cadence");
+    }
+
+    @Test public void automaticRepeatsRequireExplicitApprovalAndKeepTheCompletedAssignmentScope()throws Exception{
+        ScheduleSink sink=repeatable();draw("android-completed-work");
+        tap(action("Keep doing this"));
+        AlertDialog editor=ShadowAlertDialog.getLatestAlertDialog();
+        chooseCadence(editor,"Every day","Every week");
+        tap(modalButton(editor,"Save"));confirmSetup(false);
+        assertTrue(sink.sent.isEmpty());
+        tap(modalButton(editor,"Save"));confirmSetup(true);
+        assertEquals(1,sink.sent.size());assertEquals("schedules",activity.route);
+        JSONObject body=sink.sent.get(0),source=activity.find("jobs","example"),s=body.getJSONObject("schedule");
+        assertEquals("schedule",body.getString("action"));assertTrue(body.getBoolean("approve"));
+        assertEquals("example",s.getString("sourceJob"));assertEquals(source.getInt("revision"),s.getInt("sourceVersion"));
+        assertEquals(604800,s.getInt("interval"));
+        assertTrue(java.time.OffsetDateTime.parse(s.getString("at")).toInstant().isAfter(Instant.now()));
+        for(String key:new String[]{"room","preset","model","budget","brief"})assertEquals(source.get(key),s.get(key));
+        assertFalse(s.has("sourceGrant"));assertFalse(s.has("lastJob"));
+        draw("android-schedules");
+        tap(action("Pause"));assertEquals(2,sink.sent.size());assertFalse(sink.sent.get(1).has("approve"));
+        tap(action("Resume"));confirmSetup(false);assertEquals(2,sink.sent.size());
+        tap(action("Resume"));confirmSetup(true);assertTrue(sink.sent.get(2).getBoolean("approve"));
+        tap(action("Original assignment"));noChoice("Keep doing this");tap(action("Manage repeats"));
+        AlertDialog again=ShadowAlertDialog.getLatestAlertDialog();
+        chooseCadence(again,"Every week","On a new room message");
+        tap(modalButton(again,"Save"));confirmSetup(true);
+        JSONObject edit=sink.sent.get(3).getJSONObject("schedule");
+        assertEquals("repeat",edit.getString("id"));assertEquals("message",edit.getString("trigger"));
+        assertEquals("",edit.getString("at"));assertEquals(0,edit.getInt("interval"));
+        for(String key:new String[]{"sourceJob","sourceVersion","room","preset","model","budget"})assertEquals(s.get(key),edit.get(key));
+    }
+
+    @Test public void manualAndPausedRepeatsStayDormantAndStaleRevisionsAreRejected()throws Exception{
+        ScheduleSink sink=repeatable();
+        tap(action("Keep doing this"));AlertDialog editor=ShadowAlertDialog.getLatestAlertDialog();
+        chooseCadence(editor,"Every day","Only when I ask");
+        tap(modalButton(editor,"Save"));
+        assertEquals(1,sink.sent.size());assertFalse(sink.sent.get(0).has("approve"));
+        assertEquals("manual",sink.sent.get(0).getJSONObject("schedule").getString("trigger"));
+        tap(action("Edit"));editor=ShadowAlertDialog.getLatestAlertDialog();
+        chooseCadence(editor,"Only when I ask","When room context changes");
+        android.widget.CheckBox pause=locate(editor.getWindow().getDecorView(),android.widget.CheckBox.class,
+                check->"Save paused".contentEquals(check.getText()));
+        assertNotNull(pause);pause.performClick();assertTrue(pause.isChecked());tap(modalButton(editor,"Save"));
+        assertEquals(2,sink.sent.size());assertFalse(sink.sent.get(1).has("approve"));
+        assertTrue(sink.sent.get(1).getJSONObject("schedule").getBoolean("paused"));
+        tap(action("Edit"));editor=ShadowAlertDialog.getLatestAlertDialog();
+        activity.find("jobs","example").put("revision",58);tap(modalButton(editor,"Save"));
+        assertEquals(2,sink.sent.size());
+    }
+
+    @Test public void repeatAffordanceRequiresAnOwnerAndAnUncontestedOriginal()throws Exception{
+        repeatable();
+        JSONObject job=activity.find("jobs","example");
+        assertTrue(RepeatWork.eligible(true,activity.state,job));
+        assertFalse(RepeatWork.eligible(false,activity.state,job));
+        for(String field:new String[]{"guestOnly","competing","transferID","transferTo","source","status","home"}){
+            JSONObject altered=new JSONObject(job.toString());
+            if("guestOnly".equals(field)||"competing".equals(field))altered.put(field,true);
+            else altered.put(field,"source".equals(field)?"schedule/repeat":"elsewhere");
+            assertFalse(field,RepeatWork.eligible(true,json("node","here"),altered));
+        }
+        activity.me.put("owner",false);activity.show("run/example");layout();noChoice("Keep doing this");
+    }
+
+    @Test public void bothLiquidVoicesAreSelectablePreviewableAndLocalOnly()throws Exception{
+        OnboardingPeer peer=withMedia("lfm-omni");peer.liquid=true;
+        JSONObject source=json("id","local","name","Agency","source","device","ready",true,"voices",peer.localVoices());
+        peer.scan.put("voices",new JSONArray().put(source));
+        assertTrue(activity.setup.offer());settleSetup();installOfflineVoice();
+        tap(action("Browse voices"));settleSetup();
+        chooseResult("Voices","Alto · Liquid");
+        assertNotNull(action("Playback · Agency on this device"));
+        tap(action("Preview voice"));settleSetup();
+        assertEquals("local:agency-female",peer.previewRequest.getString("voice"));
+        assertFalse(peer.previewRequest.getBoolean("preview"));
+        choose("Voice · ","Baritone · Liquid");tap(action("Preview voice"));settleSetup();
+        assertEquals("local:agency-male",peer.previewRequest.getString("voice"));
+        tap(action("Save and open Agency"));settleSetup();
+        assertTrue(activity.setup.hostPlayback());assertEquals("local:agency-male",peer.assigned);
+        assertTrue(activity.state.optBoolean("localOnly"));assertFalse(peer.requests.contains("action/localOnly"));
+        assertTrue(peer.voiceKey.isEmpty());
+        assertTrue(Director.offlinePlayback(true,"local:agency-male",false));
+        assertFalse(Director.offlinePlayback(true,"elevenlabs:remote",true));
+        assertTrue(Director.offlinePlayback(false,"",true));
+        activity.setup.open();settleSetup();tap(action("Browse voices"));settleSetup();
+        assertNotNull(action("Voice · Baritone · Liquid"));
+        draw("android-liquid-voice");
+        choose("Playback · ","Android offline");installOfflineVoice();
+        tap(action("Save and open Agency"));settleSetup();assertFalse(activity.setup.hostPlayback());
+        assertEquals("native-local",activity.setup.localVoice());
+    }
+
+    @Test public void localProviderRefreshFindsOfficeVoicesEvenWithoutAnInitialInventory()throws Exception{
+        OnboardingPeer peer=withMedia("lfm-omni");peer.liquid=true;
+        activity.setup.open();settleSetup();tap(action("Browse voices"));settleSetup();
+        choose("Playback · ","Agency on this device");settleSetup();
+        assertNotNull(action("Voice · Alto · Liquid"));assertEquals(1,peer.localReads);
+        assertTrue(peer.state.getBoolean("localOnly"));
+    }
+
+    @Test public void downloadCanBePausedAndResumedWithoutSwitchingModels()throws Exception{
+        OnboardingPeer peer=standalone();assertTrue(activity.setup.offer());settleSetup();
+        tap(action("Download & start"));settleSetup();
+        tap(action("Pause download"));settleSetup();
+        assertEquals(1,peer.stops);assertTrue(activity.setup.active());
+        shadowOf(Looper.getMainLooper()).idleFor(2800,TimeUnit.MILLISECONDS);settleSetup();
+        assertEquals(0,peer.reads);
+        tap(action("Resume download"));settleSetup();
+        assertEquals(2,peer.installs);assertEquals("small",peer.installID);
+    }
+
+    @Test public void httpsInvitationsRequireReviewAndClaimOnlyTheNamedHostWithoutLanPermission()throws Exception{
+        OnboardingPeer peer=standalone();OfficeClient current=activity.client;
+        String ticket=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
+        String valid="https://office.example.com/#pair="+ticket;
+        assertEquals("office.example.com",OfficeLinks.hostedHost(valid));
+        for(String invalid:new String[]{valid.replace("https","http"),valid.replace("office.example.com","user@host.invalid"),
+                valid.replace("office.example.com","127.0.0.1"),valid+"!",valid.replace("/#","/unsafe/#"),
+                valid.replace("/#","/?secret=1#"),valid.replace("office.example.com","foo.local")})
+            assertTrue(OfficeLinks.hostedHost(invalid).isEmpty());
+        for(boolean accept:new boolean[]{false,true}){
+            activity.links.paste();layout();AlertDialog form=ShadowAlertDialog.getLatestAlertDialog();
+            EditText entry=locate(form.getWindow().getDecorView(),EditText.class,e->"Paste device link".contentEquals(e.getHint()));
+            entry.setText(valid);tap(modalButton(form,"Check link"));
+            assertEquals(0,entry.length());assertNull(shadowOf(activity).getNextStartedActivity());confirmSetup(accept);
+            settleSetup();assertEquals(accept?1:0,peer.claims);
+            if(accept)assertEquals("https://office.example.com",peer.destination);
+            assertNull(shadowOf(activity).getNextStartedActivity());
+            assertNull(shadowOf(activity).getLastRequestedPermission());
+            assertSame(current,activity.client);
+        }
+        assertFalse(activity.getPreferences(Context.MODE_PRIVATE).getAll().toString().contains(ticket));
+    }
+
+    @Test public void publicOfficeTransportRejectsPinsAndEveryPrivateAddressFamily()throws Exception{
+        String token=java.util.UUID.randomUUID().toString();
+        String pin=String.join("",java.util.Collections.nCopies(64,"f"));
+        assertThrows(IOException.class,()->new OfficeClient("https://office.example.com",token,pin,true));
+        assertThrows(IOException.class,()->new OfficeClient("http://127.0.0.1",token,"",true));
+        assertThrows(IOException.class,()->new OfficeClient("https://office.example.com:8000",token,"",true));
+        for(String ip:new String[]{"0.0.0.0","127.0.0.1","10.1.2.3","100.81.1.1","172.16.1.2","192.168.2.1",
+                "169.254.3.4","::1","fc00::1","fe80::1","ff02::1"})
+            assertFalse(ip,OfficeClient.publicAddress(java.net.InetAddress.getByName(ip)));
+        assertTrue(OfficeClient.publicAddress(java.net.InetAddress.getByName("1.1.1.1")));
+    }
+
+    @Test public void connectingAnotherDeviceFromAHostedOfficeDoesNotRequestLanOrAutomaticallyShare()throws Exception{
+        OnboardingPeer peer=standalone();activity.deviceOffice=false;
+        activity.client=new OfficeClient("https://office.example.com",java.util.UUID.randomUUID().toString(),"",true);
+        activity.links.invite();assertEquals(0,peer.invites);confirmSetup(false);settleSetup();assertEquals(0,peer.invites);
+        activity.links.invite();confirmSetup(true);settleSetup();
+        assertEquals(1,peer.invites);
+        AlertDialog share=ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(modalButton(share,"Share one-use link"));
+        assertNull(shadowOf(activity).getNextStartedActivity());
+        assertNull(shadowOf(activity).getLastRequestedPermission());
+        share.dismiss();
+    }
+
+    /** The desk rehearsal accepts local sandbox sends only. No real provider implementation is available here. */
+    private static final class ContactPeer extends SetupPeer {
+        final JSONObject desk=json("live",false,"localOnly",true,"rate",5,"voiceCapture",false,"publicOrigin","",
+                "identities",new JSONArray(),"messages",new JSONArray(),"grants",new JSONArray(),"audit",new JSONArray(),
+                "providers",new JSONArray().put(json("id","resend","configured",false))
+                        .put(json("id","twilioSid","configured",false)).put(json("id","twilio","configured",false))
+                        .put(json("id","resendWebhook","configured",false)).put(json("id","inbound","configured",false)));
+        final java.util.Set<String> receipts=new java.util.HashSet<>();
+        final ArrayList<JSONObject> commands=new ArrayList<>();
+        boolean changeOnRead,loseReceipt;
+        int reads;
+        ContactPeer(JSONObject state)throws Exception{super(state);}
+        JSONObject sender(String id){return OfficeClient.item(desk,"identities",id);}
+        JSONObject grant(String id){return OfficeClient.item(desk,"grants",id);}
+        JSONObject message(String id){return OfficeClient.item(desk,"messages",id);}
+        int count(String action){
+            int value=0;for(JSONObject row:commands)if(action.equals(row.optString("action")))value++;return value;
+        }
+        JSONObject last(){return commands.get(commands.size()-1);}
+        @Override JSONObject call(OfficeClient client,String path,JSONObject body)throws Exception{
+            if(!"contact/state".equals(path))return super.call(client,path,body);
+            assertNull(body);reads++;
+            if(changeOnRead){desk.getJSONArray("messages").getJSONObject(0).put("text","Changed after review");changeOnRead=false;}
+            desk.put("localOnly",state.getBoolean("localOnly"));
+            return new JSONObject(desk.toString());
+        }
+        @Override JSONObject contact(OfficeClient client,JSONObject body,String requestID)throws Exception{
+            assertFalse(requestID.isEmpty());assertTrue(receipts.add(requestID));
+            assertNotNull(UUID.fromString(requestID));
+            JSONObject record=new JSONObject(body.toString());record.remove("key");commands.add(record);
+            String action=body.getString("action"),id=body.optString("id","fixture-"+commands.size());
+            boolean sandbox=!desk.getBoolean("live");
+            switch(action){
+                case "identity":{
+                    assertTrue(OfficeClient.item(state,"rooms",body.getString("room")).getJSONArray("members").toString().contains(body.getString("actor")));
+                    desk.getJSONArray("identities").put(json("id",id,"name",body.getString("name"),"actor",body.getString("actor"),
+                            "room",body.getString("room"),"shared",body.getBoolean("shared"),"channel",body.getString("channel"),
+                            "address",body.getString("address")));break;
+                }
+                case "grant":{
+                    assertNotNull(sender(body.getString("identity")));
+                    desk.getJSONArray("grants").put(json("id",id,"identity",body.getString("identity"),"actor",body.getString("actor"),
+                            "remaining",body.getBoolean("durable")?-1:1,"revoked",false,"sandbox",sandbox,"recipient",body.getString("recipient")));break;
+                }
+                case "revoke":grant(id).put("revoked",true);break;
+                case "draft":case "simulate":{
+                    boolean incoming="simulate".equals(action);
+                    JSONObject grant=incoming?null:grant(body.getString("grant"));
+                    JSONObject source=sender(incoming?body.getString("identity"):grant.getString("identity"));
+                    if(incoming)assertTrue(sandbox);else assertTrue(ContactDesk.available(grant,!sandbox,null));
+                    desk.getJSONArray("messages").put(json("id",id,"identity",source.getString("id"),"room",source.getString("room"),
+                            "actor",incoming?source.getString("actor"):grant.getString("actor"),"channel",source.getString("channel"),
+                            "from",incoming?body.getString("from"):source.getString("address"),
+                            "to",incoming?source.getString("address"):grant.getString("recipient"),
+                            "direction",incoming?"inbound":"outbound","subject",body.getString("subject"),"text",body.getString("text"),
+                            "replyTo",body.optString("replyTo"),"grant",body.optString("grant"),"status",incoming?"received":"pending",
+                            "sandbox",sandbox,"created","2027-01-01T12:03:00Z"));break;
+                }
+                case "decide":{
+                    assertEquals("pending",message(id).getString("status"));
+                    message(id).put("status",body.getBoolean("approve")?"approved":"denied");break;
+                }
+                case "send":{
+                    assertTrue("Live sends are forbidden in this test",sandbox);
+                    assertTrue(body.getBoolean("confirm"));assertTrue(ContactDesk.canDeliver(desk,message(id)));
+                    message(id).put("status",loseReceipt?"uncertain":"sandbox");
+                    JSONObject grant=grant(message(id).getString("grant"));
+                    if(grant.getInt("remaining")==1)grant.put("remaining",0);
+                    if(loseReceipt)throw new IOException("Lost fixture receipt");
+                    break;
+                }
+                case "resolve":{
+                    assertTrue(body.getBoolean("confirm"));assertEquals("uncertain",message(id).getString("status"));
+                    message(id).put("status",body.getBoolean("approve")?"accepted":"failed").put("providerId",body.getString("text"));break;
+                }
+                case "configure":{
+                    assertFalse(body.getBoolean("live")&&state.getBoolean("localOnly"));
+                    for(String key:new String[]{"live","voiceCapture","rate","publicOrigin"})desk.put(key,body.get(key));
+                    break;
+                }
+                case "key":{
+                    boolean remove=body.getString("key").isEmpty();if(remove)assertTrue(body.getBoolean("confirm"));
+                    OfficeClient.item(desk,"providers",body.getString("provider")).put("configured",!remove);break;
+                }
+                default:throw new AssertionError("Unknown contact action");
+            }
+            desk.getJSONArray("audit").put(json("id",id,"kind",action,"text","Fixture activity","at","2027-01-01T12:00:00Z"));
+            return json("id",id);
+        }
+    }
+
+    private ContactPeer desk(boolean onboarding)throws Exception{
+        installOffice();activity.deviceOffice=true;
+        activity.state.put("agents",new JSONArray().put(json("id","director.lead","name","Ada","role","Director"))
+                .put(json("id","scout.lead","name","Bryn","role","Scout")));
+        activity.find("rooms","desk").put("members",new JSONArray().put("director.lead").put("scout.lead"));
+        ContactPeer peer=new ContactPeer(activity.state);
+        activity.setup=new FirstRun(activity,peer);
+        if(onboarding){assertTrue(activity.setup.offer());settleSetup();}
+        else{activity.show("setup");layout();}
+        assertEquals(0,peer.reads);tap(action("Contact desk"));settleSetup();
+        assertEquals(1,peer.reads);assertTrue(activity.setup.inContacts());
+        assertTrue((activity.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
+        return peer;
+    }
+    private AlertDialog topForm(){
+        AlertDialog form=ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(form);assertTrue(form.isShowing());return form;
+    }
+    private EditText modalField(AlertDialog form,String name){
+        EditText field=locate(form.getWindow().getDecorView(),EditText.class,e->name.contentEquals(e.getHint()));
+        assertNotNull(name,field);return field;
+    }
+    private void sendForm(AlertDialog form,String label)throws Exception{
+        tap(modalButton(form,label));settleSetup();
+    }
+    private void assignEmail()throws Exception{
+        tap(action("Add a sender"));AlertDialog form=topForm();
+        modalField(form,"Email address").setText("desk@example.net");
+        sendForm(form,"Assign sender");
+    }
+    private void recipient(boolean ongoing)throws Exception{
+        tap(action("Authorize recipient"));AlertDialog form=topForm();
+        modalField(form,"Recipient").setText("sample@example.net");
+        if(ongoing)locate(form.getWindow().getDecorView(),android.widget.CheckBox.class,c->true).setChecked(true);
+        tap(modalButton(form,"Review permission"));confirmSetup(true);settleSetup();
+    }
+    private void draftEmail()throws Exception{
+        tap(action("Inbox"));tap(action("Compose"));AlertDialog form=topForm();
+        modalField(form,"Subject").setText("Sandbox rehearsal");modalField(form,"Message").setText("A private draft.");
+        sendForm(form,"Save draft");
+    }
+    private void approveEmail()throws Exception{
+        tap(action("Approve draft"));confirmSetup(true);settleSetup();
+    }
+
+    @Test public void contactDeskSeparatesSandboxDraftApprovalSendAndRevocation()throws Exception{
+        ContactPeer peer=desk(false);draw("android-contact-desk");
+        assertTrue(peer.commands.isEmpty());assignEmail();
+        assertEquals("identity",peer.last().getString("action"));
+        assertEquals("desk",peer.last().getString("room"));assertEquals("director.lead",peer.last().getString("actor"));
+        recipient(true);assertTrue(peer.last().getBoolean("durable"));draw("android-contact-access");
+        draftEmail();assertEquals("draft",peer.last().getString("action"));assertEquals(0,peer.count("send"));
+        draw("android-contact-draft");tap(action("Approve draft"));confirmSetup(false);
+        assertEquals(0,peer.count("decide"));approveEmail();assertEquals(1,peer.count("decide"));
+        assertEquals(0,peer.count("send"));draw("android-contact-approved");
+        tap(action("Review sandbox send"));settleSetup();confirmSetup(false);assertEquals(0,peer.count("send"));
+        tap(action("Review sandbox send"));settleSetup();confirmSetup(true);settleSetup();
+        assertEquals(1,peer.count("send"));assertTrue(peer.last().getBoolean("confirm"));noChoice("Review sandbox send");
+        tap(action("Senders"));tap(action("Revoke"));confirmSetup(true);settleSetup();
+        assertEquals(1,peer.count("revoke"));assertTrue(peer.desk.getJSONArray("grants").getJSONObject(0).getBoolean("revoked"));
+        tap(action("Activity"));assertNotNull(require(TextView.class,t->"Private activity".contentEquals(t.getText())));
+        tap(action("Close"));assertEquals("setup",activity.route);
+        assertFalse(activity.getPreferences(Context.MODE_PRIVATE).getAll().toString().contains("example.net"));
+    }
+
+    @Test public void contactDeskIncomingNeedsAnExactSameModeGrantAndAnExplicitReply()throws Exception{
+        ContactPeer peer=desk(true);assignEmail();
+        tap(action("Test incoming message"));AlertDialog form=topForm();
+        modalField(form,"Incoming text").setText("Incoming text stays in the inbox.");sendForm(form,"Record incoming");
+        String incoming=peer.desk.getJSONArray("messages").getJSONObject(0).getString("id");
+        assertEquals(0,peer.count("draft"));assertEquals(0,peer.count("grant"));
+        assertNotNull(require(TextView.class,t->t.getText().toString().startsWith("Incoming messages are untrusted")));
+        tap(action("Draft a reply"));form=topForm();assertFalse(modalField(form,"Recipient").isEnabled());
+        assertEquals("sample@example.net",modalField(form,"Recipient").getText().toString());
+        tap(modalButton(form,"Review permission"));confirmSetup(true);settleSetup();
+        assertFalse(peer.last().getBoolean("durable"));form=topForm();
+        assertTrue(modalField(form,"Message").getText().toString().isEmpty());
+        modalField(form,"Message").setText("Manual reply.");sendForm(form,"Save draft");
+        assertEquals(incoming,peer.last().getString("replyTo"));assertEquals(0,peer.count("send"));
+        tap(action("Decline"));settleSetup();assertFalse(peer.last().getBoolean("approve"));noChoice("Review sandbox send");
+        tap(action("Close"));settleSetup();assertNotNull(action("Contact desk"));
+        assertFalse(peer.requests.contains("action/run"));assertFalse(peer.requests.contains("action/localOnly"));
+    }
+
+    @Test public void contactDeskAccountConsentAndCredentialsAreSeparateFromDelivery()throws Exception{
+        ContactPeer peer=desk(false);tap(action("Accounts"));draw("android-contact-accounts");
+        tap(action("Email · Resend"));AlertDialog form=topForm();
+        assertNotNull(modalButton(form,"Create a Resend account  ↗"));
+        EditText secret=modalField(form,"Resend API key");secret.setText("fixture-resend");
+        assertTrue(peer.commands.isEmpty());assertFalse(secret.isSaveEnabled());
+        assertTrue((form.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
+        sendForm(form,"Save credentials");assertEquals(0,secret.length());assertEquals("resend",peer.last().getString("provider"));
+        tap(action("Texts & calls · Twilio"));form=topForm();
+        assertNotNull(modalButton(form,"Create a Twilio account  ↗"));
+        modalField(form,"Twilio account SID").setText("AC"+String.join("",java.util.Collections.nCopies(32,"a")));
+        modalField(form,"Twilio auth token").setText("fixture-twilio");sendForm(form,"Save credentials");
+        assertEquals(3,peer.count("key"));assertEquals("twilio",peer.last().getString("provider"));
+        assertNull(shadowOf(activity).getNextStartedActivity());
+        assertFalse(activity.getPreferences(Context.MODE_PRIVATE).getAll().toString().contains("fixture-"));
+        tap(action("Set up live delivery"));form=topForm();
+        EditText endpoint=modalField(form,"HTTPS address for incoming messages (optional)");
+        endpoint.setText("https://user@office.example.com/path");
+        tap(modalButton(form,"Review live delivery"));assertNotNull(endpoint.getError());
+        endpoint.setText("https://office.example.com");
+        tap(modalButton(form,"Review live delivery"));confirmSetup(false);assertEquals(0,peer.count("configure"));
+        tap(modalButton(form,"Review live delivery"));confirmSetup(true);confirmSetup(true);settleSetup();
+        assertEquals(1,peer.count("configure"));assertTrue(peer.desk.getBoolean("live"));assertFalse(peer.state.getBoolean("localOnly"));
+        assertEquals(0,peer.count("send"));tap(action("Switch to sandbox"));confirmSetup(true);settleSetup();
+        assertFalse(peer.desk.getBoolean("live"));assertEquals(0,peer.count("send"));
+    }
+
+    @Test public void contactDeskRejectsStaleDraftAndNeverRetriesAnUncertainDelivery()throws Exception{
+        ContactPeer peer=desk(false);assignEmail();recipient(false);draftEmail();approveEmail();
+        peer.changeOnRead=true;
+        tap(action("Review sandbox send"));settleSetup();
+        assertEquals(0,peer.count("send"));assertNotNull(require(TextView.class,t->t.getText().toString().startsWith("Delivery conditions changed")));
+        peer.loseReceipt=true;tap(action("Review sandbox send"));settleSetup();confirmSetup(true);settleSetup();
+        assertEquals(1,peer.count("send"));noChoice("Review sandbox send");tap(action("Refresh"));settleSetup();
+        assertEquals(1,peer.count("send"));tap(action("Record verified outcome"));AlertDialog form=topForm();
+        modalField(form,"Provider receipt ID").setText("synthetic-record-1");
+        tap(modalButton(form,"Provider accepted"));confirmSetup(true);settleSetup();
+        assertEquals(1,peer.count("send"));assertEquals(1,peer.count("resolve"));assertTrue(peer.last().getBoolean("confirm"));
+    }
+
+    @Test public void contactDeskBindsSmsAndPhoneToDifferentIdentitiesAndHonorsRoomMembership()throws Exception{
+        ContactPeer peer=desk(false);
+        for(String label:new String[]{"Text message","Phone call"}){
+            tap(action("Add a sender"));AlertDialog form=topForm();chooseCadence(form,"Channel · Email",label);
+            chooseCadence(form,"Specialist · Ada","Scout · Bryn");
+            modalField(form,"Phone number with country code").setText("+12025550112");
+            sendForm(form,"Assign sender");
+            assertEquals("scout.lead",peer.last().getString("actor"));
+            assertEquals("Text message".equals(label)?"sms":"call",peer.last().getString("channel"));
+        }
+        assertEquals(2,peer.count("identity"));assertEquals(0,peer.count("send"));assertEquals(0,peer.count("key"));
+        tap(action("Close"));activity.me.put("owner",false);activity.show("setup");layout();
+        noChoice("Contact desk");int count=peer.reads;activity.setup.openContacts();settleSetup();assertEquals(count,peer.reads);
+    }
+
+    @Test public void contactDeskCannotSwitchSandboxApprovalToLiveOrFollowChangedRecipients()throws Exception{
+        ContactPeer peer=desk(false);assignEmail();recipient(false);draftEmail();approveEmail();
+        JSONObject m=peer.desk.getJSONArray("messages").getJSONObject(0);
+        assertTrue(ContactDesk.canDeliver(peer.desk,m));peer.desk.put("live",true);
+        assertFalse(ContactDesk.canDeliver(peer.desk,m));peer.desk.put("live",false);
+        peer.desk.getJSONArray("grants").getJSONObject(0).put("recipient","other@example.net");
+        assertFalse(ContactDesk.canDeliver(peer.desk,m));
+        tap(action("Review sandbox send"));settleSetup();assertEquals(0,peer.count("send"));
+        noChoice("Review sandbox send");
+    }
+
+    private OnboardingPeer withoutDeviceSpeech()throws Exception{
+        OnboardingPeer peer=standalone();peer.hasEngine=false;peer.hasInstaller=true;peer.liquid=true;peer.browser=true;
+        JSONObject pack=peer.scan.getJSONObject("starter");
+        pack.put("name","Qwen3.5 0.8B").put("bytes",737504352);
+        pack.getJSONArray("choices").put(json("id","lfm-omni","state","available","name","Liquid LFM3 Omni 2B","bytes",1391216800));
+        return peer;
+    }
+    @Test public void noAndroidVoiceOffersAnOptionalSizedLiquidAlternativeAndSetsAltoAfterInstall()throws Exception{
+        OnboardingPeer peer=withoutDeviceSpeech();assertTrue(activity.setup.offer());settleSetup();
+        assertEquals(0,peer.installs);assertNotNull(action("Download & start"));assertNotNull(action("Install Android voices"));
+        assertNull(locate(activity.frame,TextView.class,t->t.getText().toString().contains("Checking device voices")));
+        draw("android-voice-alternative");
+        tap(action("Download Liquid for voice · 1.4 GB"));settleSetup();assertEquals("lfm-omni",peer.installID);
+        shadowOf(Looper.getMainLooper()).idleFor(1300,TimeUnit.MILLISECONDS);settleSetup();
+        assertEquals("office",activity.route);assertTrue(SetupChoices.omni(activity));assertTrue(activity.setup.hostPlayback());
+        assertEquals("local:agency-female",peer.assigned);assertNull(shadowOf(activity).getLastRequestedPermission());
+    }
+    @Test public void noAndroidInstallerShowsTheTextRouteAndAStalledVoiceProbeTimesOut()throws Exception{
+        OnboardingPeer peer=withoutDeviceSpeech();peer.hasEngine=true;peer.hasInstaller=false;
+        assertTrue(activity.setup.offer());settleSetup();
+        shadowOf(Looper.getMainLooper()).idleFor(3,TimeUnit.SECONDS);settleSetup();
+        assertNull(locate(activity.frame,TextView.class,t->t.getText().toString().contains("Checking device voices")));
+        assertNotNull(action("Download Liquid for voice · 1.4 GB"));noChoice("Install Android voices");
+        assertNotNull(action("Download & start"));assertEquals(0,peer.installs);
+        peer.scan.getJSONObject("starter").getJSONArray("choices").getJSONObject(2).put("state","unavailable");
+        peer.hasEngine=false;tap(action("Scan again"));settleSetup();
+        noChoice("Download Liquid");assertNotNull(action("Download & start"));assertEquals(0,peer.installs);
+    }
+    @Test public void systemVoiceInstallRequiresItsOwnDeliberateAction()throws Exception{
+        OnboardingPeer peer=withoutDeviceSpeech();assertTrue(activity.setup.offer());settleSetup();
+        assertNull(shadowOf(activity).getNextStartedActivity());
+        tap(action("Install Android voices"));
+        assertEquals(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA,shadowOf(activity).getNextStartedActivity().getAction());
+        assertEquals(0,peer.installs);assertNull(shadowOf(activity).getLastRequestedPermission());
+    }
+    @Test @Config(sdk=37,qualifiers="w375dp-h792dp-port-notnight-mdpi")
+    public void soloCompletedAnswerAndNaturalActionsComeBeforeTheHiddenSingleDotTrace()throws Exception{
+        installOffice();activity.deviceOffice=true;
+        JSONObject team=activity.find("presets","checkout");
+        team.put("kind","solo").put("roles",new JSONArray().put(json("id","director","name","Director","x",.5,"y",.5,
+                "partners",new JSONArray().put(json("id","director.lead","name","Lead","role","Director"))))).put("edges",new JSONArray());
+        JSONObject job=activity.find("jobs","example");
+        String result="Join us for a warm sunset picnic by the lake.";
+        job.put("owner","owner").put("title","Write a warm ten word invitation to our sunset picnic")
+                .put("preset","director").put("result",result).put("brief","Write a short invitation.");
+        JSONArray events=activity.state.getJSONArray("events");
+        events.getJSONObject(events.length()-1).put("text",result);
+        activity.show("run/example");layout();
+        TextView answer=require(TextView.class,t->"solo-answer".equals(t.getTag()));
+        assertEquals(result,answer.getText().toString());
+        assertTrue(answer.getGlobalVisibleRect(new android.graphics.Rect()));
+        assertTrue(action("Ask a follow-up").getGlobalVisibleRect(new android.graphics.Rect()));
+        assertTrue(action("Keep doing this").getGlobalVisibleRect(new android.graphics.Rect()));
+        assertNull(locate(activity.frame,TeamTrace.class,t->true));draw("android-solo-answer");
+        tap(action("Copy"));
+        assertEquals(result,activity.getSystemService(android.content.ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString());
+        tap(action("Share"));
+        android.content.Intent chooser=shadowOf(activity).getNextStartedActivity();
+        assertEquals(android.content.Intent.ACTION_CHOOSER,chooser.getAction());
+        android.content.Intent content=chooser.getParcelableExtra(android.content.Intent.EXTRA_INTENT,android.content.Intent.class);
+        assertEquals(result,content.getStringExtra(android.content.Intent.EXTRA_TEXT));assertNull(content.getPackage());
+        tap(action("How it happened"));assertNotNull(require(TeamTrace.class,t->true));
+        assertNotNull(action("Time"));assertNotNull(action("Team"));assertEquals(result,events.getJSONObject(events.length()-1).getString("text"));
+        tap(action("Hide details"));job.put("status","running").put("progress",42).put("result","");
+        events.getJSONObject(events.length()-1).put("kind","working").put("text","Reviewing the invitation.");
+        activity.redraw();layout();noChoice("Keep doing this");
+        assertNull(locate(activity.frame,TeamTrace.class,t->true));
+        assertEquals(42,require(android.widget.ProgressBar.class,p->"solo-progress".equals(p.getTag())).getProgress());
+        draw("android-solo-progress");
+        team.getJSONArray("roles").getJSONObject(0).getJSONArray("partners").put(json("id","second"));
+        assertFalse(Work.solo(team));
+    }
+
+    private static final class FixtureMicrophone implements LocalUtterance.Source {
+        int remaining,frames;
+        boolean closed;
+        FixtureMicrophone(int count){remaining=count;}
+        public int read(short[] frame){
+            frames++;boolean loud=remaining-->0;
+            for(int i=0;i<frame.length;i++)frame[i]=loud?(short)(i%2==0?1000:-1000):0;
+            return frame.length;
+        }
+        public void close(){closed=true;}
+    }
+
+    @Test public void pcmCaptureCapsDurationStopsAfterAPauseAndNeverSendsSilenceOrCancellation()throws Exception{
+        FixtureMicrophone speech=new FixtureMicrophone(8);
+        byte[] result=new LocalUtterance().read(speech,level->assertTrue(level>=0&&level<=1));
+        assertTrue(speech.closed);assertEquals((8+60)*640,result.length);
+        assertEquals(0xe8,result[0]&255);assertEquals(3,result[1]&255);
+        FixtureMicrophone continuous=new FixtureMicrophone(5000);
+        assertEquals(960000,new LocalUtterance().read(continuous,level->{}).length);assertTrue(continuous.closed);
+        FixtureMicrophone quiet=new FixtureMicrophone(0);
+        assertEquals(0,new LocalUtterance().read(quiet,level->{}).length);assertEquals(350,quiet.frames);assertTrue(quiet.closed);
+        LocalUtterance cancelled=new LocalUtterance();FixtureMicrophone stopped=new FixtureMicrophone(400);
+        assertEquals(0,cancelled.read(stopped,level->cancelled.cancel()).length);assertTrue(stopped.closed);
+        OfficeClient remote=new OfficeClient("https://office.example.com",UUID.randomUUID().toString(),"");
+        assertThrows(IOException.class,()->remote.localTranscript(result,new OfficeClient.Stream()));
+    }
+
+    @Test public void pcmFallbackRunsOnlyAfterPermissionOnEmbeddedOmniAndPreservesTypedWords()throws Exception{
+        OnboardingPeer peer=withMedia("lfm-omni");peer.liquid=true;peer.hasEngine=false;
+        activity.voice.open("desk","","My existing words");settleSetup();
+        AlertDialog dialog=topForm();
+        Button mic=locate(dialog.getWindow().getDecorView(),Button.class,b->"Listen on this device".equals(String.valueOf(b.getContentDescription())));
+        assertNotNull(mic);assertEquals(0,peer.recordings);assertNull(shadowOf(activity).getLastRequestedPermission());
+        tap(mic);assertNotNull(shadowOf(activity).getLastRequestedPermission());assertEquals(0,peer.recordings);
+        shadowOf(activity.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
+        activity.voice.permission(true);
+        for(int i=0;i<100&&peer.transcribed.getCount()>0;i++){
+            shadowOf(Looper.getMainLooper()).idle();peer.transcribed.await(10,TimeUnit.MILLISECONDS);
+        }
+        assertTrue(peer.transcribed.await(1,TimeUnit.SECONDS));settleSetup();layout();
+        assertEquals(1,peer.recordings);assertEquals(1,peer.transcriptions);assertTrue(peer.recording.closed);
+        assertEquals("My existing words local note",modalField(dialog,"Talk or type").getText().toString());
+        assertNull(locate(dialog.getWindow().getDecorView(),TextView.class,t->t.getText().toString().contains("No offline microphone service")));
+        assertTrue(activity.state.getBoolean("localOnly"));assertFalse(peer.requests.contains("action/localOnly"));
+        activity.voice.close();
+    }
+
+    @Test public void pcmFallbackIsNeverExposedOnAPairedOfficeOrTextOnlyModel()throws Exception{
+        OnboardingPeer peer=withMedia("qwen-light");peer.liquid=true;peer.hasEngine=false;
+        activity.voice.open("desk","","");settleSetup();
+        AlertDialog dialog=topForm();assertNotNull(modalButton(dialog,"Set up offline voice"));
+        tap(locate(dialog.getWindow().getDecorView(),Button.class,b->"Listen on this device".equals(String.valueOf(b.getContentDescription()))));
+        assertEquals(0,peer.recordings);assertNull(shadowOf(activity).getLastRequestedPermission());
+        activity.voice.close();activity.find("profiles","starter").put("model","lfm-omni");activity.deviceOffice=false;
+        activity.voice.open("desk","","");settleSetup();dialog=topForm();
+        tap(locate(dialog.getWindow().getDecorView(),Button.class,b->"Listen on this device".equals(String.valueOf(b.getContentDescription()))));
+        assertEquals(0,peer.recordings);assertNull(shadowOf(activity).getLastRequestedPermission());activity.voice.close();
+    }
+
+    @Test public void pcmHomeButtonUsesTheLocalTurnAndRequestsAltoForTheReply()throws Exception{
+        OnboardingPeer peer=withMedia("lfm-omni");peer.liquid=true;peer.hasEngine=false;
+        activity.brief="";activity.show("office");layout();
+        tap(require(Button.class,b->b.getBackground() instanceof VoiceKey));settleSetup();
+        assertNotNull(shadowOf(activity).getLastRequestedPermission());assertEquals(0,peer.recordings);
+        shadowOf(activity.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO);
+        activity.voice.permission(true);
+        for(int i=0;i<120&&peer.previewRequest==null;i++){
+            drain();java.util.concurrent.TimeUnit.MILLISECONDS.sleep(5);
+        }
+        settleSetup();assertEquals(1,peer.recordings);assertEquals(1,peer.transcriptions);
+        assertNotNull(peer.turnRequest);assertEquals("local note",peer.turnRequest.getString("text"));
+        assertTrue(peer.turnRequest.getBoolean("localOnly"));assertEquals("starter",peer.turnRequest.getString("fast"));
+        assertNotNull(peer.previewRequest);assertEquals("local:agency-female",peer.previewRequest.getString("voice"));
+        assertEquals("An offline response.",peer.previewRequest.getString("text"));
+        assertTrue(activity.state.getBoolean("localOnly"));assertFalse(peer.requests.contains("action/localOnly"));
+        activity.voice.close();
+    }
+
     private SetupPeer prepareSetup()throws Exception{
         installOffice();
         SetupPeer peer=new SetupPeer(activity.state);
@@ -969,7 +2228,7 @@ public final class OfficeScreenTest {
         assertTrue(activity.setup.offer());settleSetup();
         assertEquals(Arrays.asList("setup","setup/scan"),peer.requests);
         assertNotNull(action("Continue with ChatGPT"));
-        assertNotNull(action("Link my device"));
+        assertNotNull(action("Advanced"));
         assertNull(activity.tabs);
         draw("phone-first-run");
         tap(action("Set up later"));
@@ -982,7 +2241,7 @@ public final class OfficeScreenTest {
         tap(action("Set up later"));
         assertEquals("setup",activity.route);
         activity.me=json("id","other-owner","owner",true);
-        peer.configured=true;assertTrue(activity.setup.offer());settleSetup();
+        activity.deviceOffice=false;peer.configured=true;assertTrue(activity.setup.offer());settleSetup();
         assertEquals("setup",activity.route);
         assertFalse(activity.setup.active());
         activity.me=json("id","limited","owner",false);
@@ -1035,6 +2294,7 @@ public final class OfficeScreenTest {
         peer.available=false;peer.signedIn=false;activity.deviceOffice=true;
         assertTrue(activity.setup.offer());settleSetup();
         assertNotNull(action("Connect a ChatGPT office"));
+        tap(action("Advanced"));
         assertNotNull(action("Use an OpenAI API key"));
         assertNotNull(action("Advanced connection"));
         assertTrue(activity.wide());draw("tablet-setup");
@@ -1047,7 +2307,7 @@ public final class OfficeScreenTest {
         assertEquals(0,secret.length());
         peer.available=true;
         tap(action("Back to connections"));settleSetup();
-        tap(action("Sign in with ChatGPT"));settleSetup();
+        tap(action("Sign in with ChatGPT"));confirmSetup(true);settleSetup();
         assertNotNull(action("Open OpenAI sign-in"));
         assertTrue((activity.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);
         assertFalse(activity.getPreferences(Context.MODE_PRIVATE).getAll().toString().contains("DEMO-ONLY"));
@@ -1057,7 +2317,7 @@ public final class OfficeScreenTest {
         int count=peer.requests.size();
         shadowOf(Looper.getMainLooper()).idleFor(4,TimeUnit.SECONDS);drain();
         assertEquals(count,peer.requests.size());
-        assertFalse(peer.requests.contains("action/localOnly"));
+        assertEquals(1,java.util.Collections.frequency(peer.requests,"action/localOnly"));
         assertFalse(peer.requests.contains("setup/catalog"));
     }
 
@@ -1090,6 +2350,7 @@ public final class OfficeScreenTest {
         assertTrue(activity.setup.offer());settleSetup();
         draw("phone-discovered");
         assertEquals(Arrays.asList("setup","setup/scan"),peer.requests);
+        tap(action("Models and providers"));
         chooseResult("Models","First model");
         assertNotNull(action("Use for new briefs"));
         tap(action("Back to connections"));settleSetup();
@@ -1113,6 +2374,7 @@ public final class OfficeScreenTest {
                 "voices",new JSONArray().put(json("name","Sample voice","id","elevenlabs:sample","preview",true)));
         peer.scan=json("onDevice",true,"providers",new JSONArray().put(unavailable).put(directory),"voices",new JSONArray().put(library));
         assertTrue(activity.setup.offer());settleSetup();
+        tap(action("Models and providers"));
         assertEquals(1,require(ListView.class,v->"Providers".contentEquals(v.getContentDescription())).getCount());
         chooseResult("Providers","Groq");
         assertNotNull(action("Get a key · console.groq.com"));

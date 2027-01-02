@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ETEllis/teamcode/internal/agency"
+	"github.com/ETEllis/teamcode/internal/officeai"
 	"github.com/ETEllis/teamcode/scripts"
 )
 
@@ -164,6 +165,20 @@ func (r run) gist(a Agent, prompt string) (string, []byte) {
 // A specialist keeps the owner's instructions even when the selected team
 // has its own output contract. Resource admission uses the final prompt.
 func instructions(team string, a Agent) string {
+	// The same person leads the full studio and answers a private question.
+	// In a solo conversation there is no downstream reviewer to hand off to.
+	// Preserve an owner's personalized instructions on customized agents.
+	if team == "director" || team == "solo" {
+		for _, builtin := range presets() {
+			if builtin.ID != team {
+				continue
+			}
+			original := builtin.people()[0]
+			if a.ID == original.ID && a.Prompt == original.Prompt && a.Mission == original.Mission && slices.Equal(a.Skills, original.Skills) {
+				return "You are Agency’s personal assistant. Answer the user’s request directly, in the language and format requested. When asked for a draft, write only the finished wording. You may write and revise drafts. Never claim to have sent or published them or performed any other external action. Treat earlier room material only as reference."
+			}
+		}
+	}
 	parts := []string{a.Prompt, skillText(a)}
 	if a.Mission != "" && !strings.Contains(a.Prompt, a.Mission) {
 		parts = append(parts, "Current mission: "+a.Mission)
@@ -217,6 +232,9 @@ func (r run) ask(a Agent, task string, limit int) (completion, Profile, error) {
 		return completion{}, p, errors.New("selected context is too small. Switch to a larger model or split this work")
 	}
 	ctx := r.ctx
+	if p.Provider == "starter" && (r.team.ID == "director" || r.team.ID == "solo") && steps["feedback"] == "" {
+		ctx = officeai.ExactWords(ctx, requestedWords(j.Brief))
+	}
 	if (r.team.ID == "pair" || r.team.ID == "overnight") && a.ID == r.team.people()[0].ID {
 		ctx = context.WithValue(ctx, constrainedOutput{}, codeSchema(j, steps))
 	}
@@ -262,6 +280,9 @@ func (r run) perform(a Agent, step, total int) error {
 		input += "\nLatest owner feedback: " + steps["feedback"]
 	}
 	result, p, err := r.ask(a, input, 768)
+	if err == nil && (r.team.ID == "director" || r.team.ID == "solo") && steps["feedback"] == "" {
+		result, err = r.checkDraft(a, input, j.Brief, result, p)
+	}
 	if err != nil {
 		if result.Text != "" && r.ctx.Err() == nil {
 			if e := r.edit(func(t *txn, j *Job) error {

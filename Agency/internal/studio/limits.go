@@ -23,7 +23,7 @@ func (o *Office) acquire(ctx context.Context, p Profile) (func(), error) {
 		if err != nil {
 			return nil, err
 		}
-		if active.BaseURL != p.BaseURL || active.Provider != p.Provider || active.Model != p.Model {
+		if active.BaseURL != p.BaseURL || active.Provider != p.Provider || active.BrowserLogin != p.BrowserLogin || active.Model != p.Model {
 			return nil, errors.New("model profile changed during dispatch")
 		}
 		if err = ctx.Err(); err != nil {

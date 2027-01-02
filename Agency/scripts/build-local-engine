@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Build a pinned, CPU-compatible llama.cpp and its media encoders. All third
+# party code, objects and caches go in the explicit build directory.
+set -euo pipefail
+platform="${1:?usage: scripts/build-local-engine mac|ios|arm64-v8a|x86_64|linux OUT}"
+mkdir -p "${2:?external build directory required}"
+base="$(cd "$2" && pwd)"
+rev=1.3.0
+digest=dd8df5a3c2ce85d42f6a5fbaedfaac9211916fa39c1ed5b2ddf34bbc6b1f097c
+tarball="$base/llama-$rev.tar.gz"
+sourceDir="$base/llama.cpp-$rev"
+if [[ ! -f "$tarball" ]]; then
+    curl -fsSL --proto '=https' "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/refs/tags/v$rev" -o "$tarball.download"
+    mv "$tarball.download" "$tarball"
+fi
+printf '%s  %s\n' "$digest" "$tarball" | shasum -a 256 -c -
+if [[ ! -f "$sourceDir/CMakeLists.txt" ]]; then tar -xzf "$tarball" -C "$base"; fi
+build="$base/runtime/$platform"
+mkdir -p "$build"
+# Avoid non-public paths in strings compiled from vendor assertions.
+arch=()
+case "$platform" in
+    mac) arch+=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=27.0 -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16) ;;
+    ios) arch+=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=27.0 -DCMAKE_OSX_SYSROOT=iphoneos -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16) ;;
+    arm64-v8a|x86_64)
+        arch+=("-DCMAKE_TOOLCHAIN_FILE=${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake"
+          "-DANDROID_ABI=$platform" -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+          -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_CPU_ARM_ARCH=armv8-a)
+        ;;
+    linux) ;;
+    *) echo "Unknown target $platform" >&2;exit 2 ;;
+esac
+flags="-ffile-prefix-map=\"$base\"=agency-engine -ffile-prefix-map=\"$sourceDir\"=llama.cpp"
+cmake -S "$sourceDir" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_METAL=OFF -DGGML_OPENMP=OFF \
+    -DGGML_BLAS=OFF -DGGML_BACKEND_DL=OFF -DGGML_ACCELERATE=OFF \
+    -DGGML_CPU_KLEIDIAI=OFF -DGGML_CCACHE=OFF -DGGML_CPU_ALL_VARIANTS=OFF \
+    -DLLAMA_BUILD_IS_DEV=OFF -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF \
+    -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF \
+    -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_SUBPROCESS=OFF \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" "${arch[@]}"
+cmake --build "$build" --target llama mtmd --parallel "${AGENCY_BUILD_JOBS:-2}"
+mkdir -p "$build/lib" "$build/include"
+for lib in llama mtmd ggml ggml-base ggml-cpu vendor-hash vendor-wuffs; do
+    file=$(find "$build" -name "lib$lib.a" ! -path "$build/lib/*" -type f -print -quit)
+    test -f "$file" && cp "$file" "$build/lib/"
+    test -s "$build/lib/lib$lib.a"
+done
+cp "$sourceDir"/include/*.h "$sourceDir"/ggml/include/*.h "$sourceDir"/tools/mtmd/{mtmd.h,mtmd-helper.h} "$build/include/"
+cp "$sourceDir/LICENSE" "$build/LICENSE-llama.cpp"
+echo "Engine ready for $platform"

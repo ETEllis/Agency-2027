@@ -44,8 +44,22 @@ function playFrom(time) {
   if (!theater.open) theater.showModal();
   media.controls = true;
   media.currentTime = time;
-  media.play().catch(() => media.focus());
+  const action = $('play-sound');
+  action.hidden = true;
+  media.play().catch((error) => {
+    if (!theater.open || !media.paused || error.name === 'AbortError') return;
+    if (error.name !== 'NotAllowedError') return media.focus();
+    action.hidden = false;
+    action.focus({ preventScroll: true });
+  });
 }
+// Browser policy may decline playback on a direct film link. Keep the
+// opening frame until the visitor can start the full mix in one tap.
+$('play-sound').onclick = () => {
+  media.muted = false;
+  media.play().catch(() => media.focus());
+};
+media.addEventListener('playing', () => { $('play-sound').hidden = true; });
 $('play').onclick = () => playFrom(0);
 $('founder-edit').onclick = () => playFrom(25);
 $('close').onclick = () => theater.close();
@@ -223,6 +237,7 @@ if (
   ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) &&
   location.pathname.startsWith('/launch/')
 ) {
+  document.querySelectorAll('.open-desk').forEach((el) => (el.href = '/'));
   document.querySelectorAll('.use').forEach((el) => (el.href = '/?team=launch'));
 }
 credit(1);
@@ -238,7 +253,7 @@ async function showDownload() {
   if (!archive.ok || archive.headers.get('content-type')?.includes('text/html')) return;
   document.querySelectorAll('[data-source]').forEach((el) => (el.hidden = true));
   document.querySelectorAll('[data-package]').forEach((el) => (el.hidden = false));
-  $('get-link').textContent = 'Download';
+  // The Android installer remains available even on an office with a Mac build.
 }
 showDownload().catch(() => {
   /* Keep the source guide available offline. */
@@ -318,18 +333,18 @@ $('copy-start').addEventListener('click', async () => {
 
 function watchLink() {
   if (location.hash === '#watch') {
-    media.muted = true;
-    playFrom(0);
+    playFrom(0); // Deep links use the same sound controls.
   }
 }
 window.addEventListener('hashchange', watchLink);
 watchLink();
 
-// This page only prepares a brief. Notes never enter a URL, an API call or storage.
+// Only an explicit action carries a draft to the next page in this tab. Keep it out of URLs.
 function setupFieldNotes() {
   const notes = $('notes');
   const assignment = $('assignment');
   const copyBrief = $('copy-brief');
+  const openBrief = $('open-brief');
   const manualBrief = $('manual-brief');
   const directions = {
     episode: 'Outline a YouTube travel episode in five scenes. Open with the strongest moment. Give each scene a shot, a line of narration and an edit cue. List missing footage separately.',
@@ -337,18 +352,36 @@ function setupFieldNotes() {
     sponsor: 'Draft a short update to a sponsor. Separate what we filmed from what is still planned. End with one clear request. Never invent a product claim or promise a delivery date.',
   };
   let copiedTimer;
+  const prepared = () => directions[assignment.value] + '\nUse only my notes. Flag missing facts, permissions and names to verify. Keep this as a draft.\n\n' + notes.value.trim();
+  openBrief.addEventListener('click', () => {
+    const team = {episode:'launch',guide:'research',sponsor:'director'}[assignment.value];
+    if (!team || !notes.value.trim()) return;
+    const local = location.pathname.startsWith('/launch/') && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+    const target = new URL(local ? '/' : 'desk/', location.href);
+    target.searchParams.set('team', team);
+    target.searchParams.set('field-notes', '1');
+    try {
+      sessionStorage.setItem('agency.field-notes.' + target.pathname, JSON.stringify({ brief: prepared(), time: Date.now() }));
+      location.assign(target);
+    } catch {
+      manualBrief.value = prepared();
+      manualBrief.hidden = false;
+      manualBrief.select();
+      openBrief.textContent = 'Select and copy your brief';
+    }
+  });
   function resetBrief() {
     clearTimeout(copiedTimer);
     manualBrief.hidden = true;
     manualBrief.value = '';
-    copyBrief.disabled = !notes.value.trim();
+    copyBrief.disabled = openBrief.disabled = !notes.value.trim();
     copyBrief.textContent = 'Copy brief';
   }
   notes.addEventListener('input', resetBrief);
   assignment.addEventListener('change', resetBrief);
   copyBrief.addEventListener('click', async () => {
     clearTimeout(copiedTimer);
-    const brief = directions[assignment.value] + '\nUse only my notes. Flag missing facts, permissions and names to verify. Keep this as a draft.\n\n' + notes.value.trim();
+    const brief = prepared();
     try {
       await navigator.clipboard.writeText(brief);
       manualBrief.hidden = true;

@@ -73,7 +73,17 @@ func (o *Office) Action(ctx context.Context, dev Device, a Action, key string) (
 				r, err = o.test(ctx, p)
 			} else {
 				r.ID = p.ID
-				r.Models, err = discover(ctx, p, o.modelKey(p))
+				if p.Provider == "codex" && p.BrowserLogin {
+					choices, e := o.chatCatalog(ctx, "")
+					err = e
+					for _, choice := range choices {
+						r.Models = append(r.Models, choice.ID)
+					}
+				} else if p.Provider == "starter" || p.Provider == "apple" {
+					r.Models = []string{p.Model}
+				} else {
+					r.Models, err = discover(ctx, p, o.modelKey(p))
+				}
 			}
 		}()
 		if key != "" {
@@ -96,11 +106,23 @@ func (o *Office) Action(ctx context.Context, dev Device, a Action, key string) (
 		if a.Profile == nil {
 			return r, errors.New("missing profile")
 		}
+		if a.Profile.ID == "starter" || a.Profile.ID == "apple" {
+			return r, errors.New("Choose a different name. This profile is managed by your device.")
+		}
 		p, err := normalizeProfile(*a.Profile)
 		if err != nil {
 			return r, err
 		}
 		p.Ready = false
+		if p.Provider == "codex" {
+			p.BrowserLogin = o.hasChatRegistration()
+			if p.BrowserLogin && !o.account().ready() {
+				return r, errors.New("Reconnect the ChatGPT account for this office.")
+			}
+		}
+		if !providerKeyMatches(p, a.Key) {
+			return r, errors.New("Choose Refuseless for this key.")
+		}
 		if p.Provider == "codex" && a.Key != "" {
 			return r, errors.New("ChatGPT sign-in never uses a pasted API key.")
 		}
@@ -176,6 +198,12 @@ func (t *txn) canUse(id string, dev Device) error {
 	return nil
 }
 func (t *txn) start(a Action, dev Device, source string) (string, error) {
+	return t.startWithTeam(a, dev, source, nil)
+}
+
+// A linked schedule may retain a single delegated agent. Use the validated
+// original roster before adding any room members or emitting a start event.
+func (t *txn) startWithTeam(a Action, dev Device, source string, frozen *Preset) (string, error) {
 	a.Brief = strings.TrimSpace(a.Brief)
 	if a.Brief == "" || len(a.Brief) > 64000 {
 		return "", errors.New("send a brief of 1–64,000 bytes")
@@ -199,6 +227,12 @@ func (t *txn) start(a Action, dev Device, source string) (string, error) {
 	p := t.preset(first(a.Preset, "director"))
 	if p == nil {
 		return "", errors.New("choose a team")
+	}
+	if frozen != nil {
+		if !dev.Owner || frozen.ID != p.ID || room == nil {
+			return "", denied
+		}
+		p = frozen
 	}
 	if !dev.Owner && p.Custom && room.Preset != p.ID {
 		return "", denied

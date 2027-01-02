@@ -72,7 +72,7 @@ func (s *Service) speak(w http.ResponseWriter, r *http.Request) {
 			options.Model = p.Options[provider].Model
 		}
 	}
-	if !options.valid(provider) {
+	if !options.valid(provider) || (provider == "elevenlabs" && in.Options != nil && options.Model != "" && options.Model != p.Options[provider].Model && !slices.Contains(s.modelsFor(provider), options.Model)) {
 		fail(w, 400, "unsupported speech model or voice setting")
 		return
 	}

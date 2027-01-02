@@ -16,6 +16,9 @@ func (t *txn) scheduling(a Action, dev Device, r *Reply) error {
 		s := *a.Schedule
 		s.Zone = first(s.Zone, "UTC")
 		s.Owner = dev.ID
+		if err := t.linkSchedule(&s, dev, a.Approve); err != nil {
+			return err
+		}
 		s.Model = first(s.Model, "local")
 		s.Preset = first(s.Preset, "director")
 		if s.Room != "" && t.room(s.Room) == nil || t.preset(s.Preset) == nil || s.Brief == "" {
@@ -111,11 +114,18 @@ func (t *txn) scheduling(a Action, dev Device, r *Reply) error {
 		return missing
 	}
 	if a.Action == "toggleSchedule" {
+		if s.Paused && s.SourceJob != "" {
+			if err := t.approveRepeat(s, dev, a.Approve); err != nil {
+				return err
+			}
+			// Events from the paused interval are not new instructions.
+			s.Cursor = t.base + int64(len(t.events))
+		}
 		s.Paused = !s.Paused
 		t.emit(Event{Room: s.Room, Actor: "user", Kind: "schedule", Text: "Changed schedule · " + s.Name})
 		return nil
 	}
-	id, err := t.wake(s, time.Now(), dev, "manual")
+	id, err := t.wake(s, time.Now(), dev, "manual", nil)
 	r.ID = id
 	return err
 }
@@ -133,15 +143,45 @@ func quiet(s Schedule, at time.Time) bool {
 	}
 	return h >= s.QuietStart || h < s.QuietEnd
 }
-func (t *txn) wake(s *Schedule, at time.Time, dev Device, trigger string) (string, error) {
+func (t *txn) wake(s *Schedule, at time.Time, dev Device, trigger string, intake *Event) (string, error) {
 	if s.Paused || quiet(*s, at) {
 		return "", errors.New("schedule is paused or inside quiet hours")
 	}
-	id, err := t.start(Action{Brief: s.Brief, Preset: s.Preset, Model: s.Model, Room: s.Room, Budget: s.Budget}, dev, "schedule/"+s.ID)
+	request := Action{Brief: s.Brief, Preset: s.Preset, Model: s.Model, Room: s.Room, Budget: s.Budget}
+	var source *repeatSource
+	var team *Preset
+	if s.SourceJob != "" {
+		if s.SourceGrant == "" {
+			return "", repeatChanged
+		}
+		var err error
+		source, err = t.repeatSource(*s, dev)
+		if err != nil {
+			return "", err
+		}
+		if err := t.previousRepeat(*s, source); err != nil {
+			return "", err
+		}
+		team = &source.team
+	}
+	id, err := t.startWithTeam(request, dev, "schedule/"+s.ID, team)
 	if err != nil {
 		return "", err
 	}
-	s.Cursor = t.base
+	if source != nil {
+		t.inheritRepeat(id, source)
+		s.LastJob = id
+	}
+	var cause string
+	if intake != nil {
+		// Process one verified receipt at a time. Never coalesce a second
+		// arrival or let an intervening manual wake consume a receipt.
+		s.Cursor, cause = intake.Seq, intake.ID
+		t.emit(Event{Job: id, Actor: "scheduler", Kind: "received", Cause: intake.ID,
+			Text: "An untrusted message arrived via a verified channel. Sender and content are withheld for private owner review. Contact Desk reference " + intake.ID + "."})
+	} else if s.Trigger != "inbound" || s.Parent != "" {
+		s.Cursor = t.base
+	}
 	s.Last = at.UTC().Format(time.RFC3339Nano)
 	if s.Interval > 0 {
 		loc, _ := time.LoadLocation(s.Zone)
@@ -162,31 +202,32 @@ func (t *txn) wake(s *Schedule, at time.Time, dev Device, trigger string) (strin
 	} else if s.Trigger == "" && s.Parent == "" {
 		s.Paused = true
 	}
-	t.emit(Event{Job: id, Kind: "wake", Actor: "scheduler", Target: leader, Text: s.Name + " · " + trigger})
+	t.emit(Event{Job: id, Kind: "wake", Actor: "scheduler", Target: t.Runs[id].people()[0].ID, Cause: cause, Text: s.Name + " · " + trigger})
 	return id, nil
 }
-func (d *diskState) due(s Schedule, events []Event, at time.Time) string {
+func (d *diskState) due(s Schedule, events []Event, at time.Time) (string, *Event) {
 	if s.Paused || quiet(s, at) {
-		return ""
+		return "", nil
 	}
 
 	if s.At != "" {
 		next, _ := time.Parse(time.RFC3339, s.At)
 		if next.After(at) {
-			return ""
+			return "", nil
 		}
 	}
 	for _, j := range d.Jobs {
-		if j.Source == "schedule/"+s.ID && (j.Status == "running" || j.Status == "queued" || j.Status == "waiting") {
-			return ""
+		if j.Source == "schedule/"+s.ID && (j.Status == "running" || j.Status == "queued" || j.Status == "waiting" || s.SourceJob != "" && j.Status == "paused") {
+			return "", nil
 		}
 	}
 	if s.Trigger == "" && s.Parent == "" {
-		return "time"
+		return "time", nil
 	}
 	if s.Trigger == "manual" {
-		return ""
+		return "", nil
 	}
+	var intake *Event
 	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
 		if e.Seq <= s.Cursor {
@@ -201,28 +242,47 @@ func (d *diskState) due(s Schedule, events []Event, at time.Time) string {
 		j := d.job(e.Job)
 		if s.Parent != "" {
 			if j != nil && e.Kind == "complete" && j.Source == "schedule/"+s.Parent {
-				return "after " + s.Parent
+				return "after " + s.Parent, nil
 			}
+			continue
+		}
+		// A direct message to an agent already creates its own assignment.
+		// Do not run a linked room monitor a second time for that message.
+		if s.SourceJob != "" && e.Kind == "message" && e.Target != "" {
 			continue
 		}
 		// Scheduled actions cannot recursively trigger unrelated scheduled work.
 		if j != nil && strings.HasPrefix(j.Source, "schedule/") {
 			continue
 		}
-		if s.Trigger == "inbound" && e.Kind == "contact.received" {
-			return "on verified intake metadata"
+		if s.Trigger == "inbound" {
+			// Simulations, legacy records without verification and replicated
+			// events cannot grant an inference wake. Scope it to this team.
+			if e.Kind != "contact.verified" || e.Origin != d.Node || e.Job != "" || e.Cause == "" ||
+				!validID.MatchString(e.ID) || d.room(s.Room) == nil || !slices.Contains(d.room(s.Room).Members, e.Actor) ||
+				d.ContactHome[s.Room] != "" && d.ContactHome[s.Room] != d.Node {
+				continue
+			}
+			if s.SourceJob != "" && !slices.ContainsFunc(d.Runs[s.SourceJob].people(), func(actor Agent) bool { return actor.ID == e.Actor }) {
+				continue
+			}
+			intake = &events[i]
+			continue
 		}
 		if e.Kind == s.Trigger || s.Trigger == "context" && (e.Kind == "received" || e.Kind == "message") {
-			return "on " + e.Kind
+			return "on " + e.Kind, nil
 		}
 	}
-	return ""
+	if intake != nil {
+		return "on verified intake metadata", intake
+	}
+	return "", nil
 }
 func (o *Office) tick(at time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for _, s := range o.d.Schedules {
-		trigger := o.d.due(s, o.history, at)
+		trigger, intake := o.d.due(s, o.history, at)
 		if trigger == "" {
 			continue
 		}
@@ -237,7 +297,7 @@ func (o *Office) tick(at time.Time) {
 				}
 				dev = *d
 			}
-			if _, err := t.wake(x, at, dev, trigger); err != nil {
+			if _, err := t.wake(x, at, dev, trigger, intake); err != nil {
 				x.Paused = true
 				t.emit(Event{Room: x.Room, Actor: "scheduler", Kind: "blocked", Text: err.Error()})
 			}

@@ -145,7 +145,27 @@ func hostVoices(ctx context.Context) []Voice {
 	return result
 }
 
+func (s *Service) hasLocalSpeech() bool { return s.cb.HasLocalSpeech != nil && s.cb.HasLocalSpeech() }
+func (s *Service) localVoices(ctx context.Context) []Voice {
+	voices := hostVoices(ctx)
+	if !s.hasLocalSpeech() {
+		return voices
+	}
+	return append([]Voice{
+		{ID: "local:agency-female", Name: "Alto · Liquid", Language: "en", Provider: "local", Description: "On-device speech with LFM3 Omni", Preview: true},
+		{ID: "local:agency-male", Name: "Baritone · Liquid", Language: "en", Provider: "local", Description: "On-device speech with LFM3 Omni", Preview: true},
+	}, voices...)
+}
 func (s *Service) synthLocal(ctx context.Context, voice, text string, opts Options) ([]byte, error) {
+	if strings.HasPrefix(voice, "agency-") || (voice == "default" && localTTS() == "" && s.hasLocalSpeech()) {
+		if !s.hasLocalSpeech() || s.cb.LocalSpeech == nil {
+			return nil, failure{409, "Reopen the downloaded voice model or choose a system voice."}
+		}
+		if voice == "default" {
+			voice = "agency-female"
+		}
+		return s.cb.LocalSpeech(ctx, strings.TrimPrefix(voice, "agency-"), text)
+	}
 	p := localTTS()
 	if p == "" {
 		return nil, failure{503, "host speech synthesis unavailable"}
@@ -219,6 +239,12 @@ func (s *Service) synthLocal(ctx context.Context, voice, text string, opts Optio
 }
 
 func (s *Service) recognizeLocal(ctx context.Context, pcm []byte) (string, error) {
+	if !whisperAvailable() && s.hasLocalSpeech() && s.cb.LocalListen != nil {
+		if len(pcm) > sampleRate*2*30 {
+			return "", failure{400, "Keep the recording under 30 seconds."}
+		}
+		return s.cb.LocalListen(ctx, asWAV(pcm, sampleRate))
+	}
 	if !whisperAvailable() {
 		return "", failure{503, "configure whisper-cli and AGENCY_WHISPER_MODEL on the host"}
 	}

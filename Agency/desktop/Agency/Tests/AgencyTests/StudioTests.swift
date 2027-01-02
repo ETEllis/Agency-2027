@@ -733,7 +733,7 @@ private func instrumentCapacity(_ sample: WindowCase) {
 
 @Test @MainActor func privateMacWorkspaceDetection() throws {
     let f = FileManager.default
-    let base = f.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory:true)
+    let base = testStorageRoot.appendingPathComponent(UUID().uuidString, isDirectory:true)
     defer { try? f.removeItem(at:base) }
     try f.createDirectory(at:base,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
     let app = base.appendingPathComponent("artifacts/apple/mac/Agency.app")

@@ -1,5 +1,8 @@
 import { $, $$, byID, h, icon, mount, select, field, txt, human } from './ui.js';
+import { hosting } from './hosting.js';
+import { contactSetup } from './contact-setup.js';
 import { providers, newId } from './settings.js';
+import { namedProvider, suggestedVoice, starterSize, voiceCatalog } from './setup-choices.js';
 import { deviceVoices, preferredVoice, chooseDeviceVoice, speakOnDevice } from './device-voices.js';
 
 // The office address is already implicit in localStorage's origin. Include the
@@ -22,6 +25,44 @@ export function verificationLink(value) {
     // A malformed or unrelated sign-in destination is never actionable.
   }
   return '';
+}
+
+export function browserSignInLink(value) {
+  try {
+    const url = new URL(value);
+    const one = (field) => url.searchParams.getAll(field).length === 1 && url.searchParams.get(field);
+    if (
+      !value.startsWith('https://auth.openai.com/api/accounts/authorize?') ||
+      url.origin !== 'https://auth.openai.com' ||
+      url.username ||
+      url.password ||
+      url.hash ||
+      ![
+        'client_id',
+        'response_type',
+        'code_challenge_method',
+        'redirect_uri',
+        'state',
+        'nonce',
+        'ext_agent_host_id',
+        'code_challenge',
+        'resource',
+      ].every(one) ||
+      url.searchParams.get('resource') !== 'https://api.openai.com/v1' ||
+      url.searchParams.get('response_type') !== 'code' ||
+      url.searchParams.get('code_challenge_method') !== 'S256' ||
+      !/^(dynamic_agent_client|oaiapp_[A-Za-z0-9_-]+)$/.test(url.searchParams.get('client_id')) ||
+      url.pathname !== '/api/accounts/authorize'
+    )
+      return '';
+    const redirect = url.searchParams.get('redirect_uri');
+    const callback = new URL(redirect);
+    if (!(Number(callback.port) > 0) || redirect !== 'http://127.0.0.1:' + callback.port + '/auth/callback')
+      return '';
+    return url.href;
+  } catch {
+    return '';
+  }
 }
 
 export function effortChoices(m, provider) {
@@ -47,10 +88,13 @@ export function preferredModel(s) {
 }
 
 const localProviders = ['ollama', 'lmstudio', 'mlx'];
+const builtIn = (provider) => ['starter', 'apple'].includes(provider);
+const loopback = () => ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 const providerName = (id) => providers.find(([key]) => key === id)?.[1] || id;
 
 export function onHost(provider, baseURL) {
   if (provider === 'codex') return false;
+  if (builtIn(provider)) return !baseURL;
   if (!baseURL) return localProviders.includes(provider);
   try {
     const u = new URL(baseURL);
@@ -94,7 +138,9 @@ function accountPage(service) {
 export function scannedServices(result) {
   return (result?.providers || []).filter(
     (service) =>
-      !result.onDevice || (service.method !== 'local' && !onHost(service.provider, service.baseURL)),
+      !result.onDevice ||
+      (builtIn(service.provider) && service.live && !service.baseURL) ||
+      (service.method !== 'local' && !onHost(service.provider, service.baseURL)),
   );
 }
 const modelName = (model) =>
@@ -123,6 +169,15 @@ export function startSetup(api, initial) {
     previewURL,
     microphone,
     stopMeter;
+  let starter,
+    selectedStarterID = '',
+    starterTimer,
+    starterGeneration = 0,
+    openAfterInstall = false,
+    lookupTimer,
+    lookup,
+    voiceDraft,
+    loginGeneration = 0;
   let scan,
     scanning,
     scanError = '',
@@ -161,13 +216,22 @@ export function startSetup(api, initial) {
     microphone?.getTracks().forEach((track) => track.stop());
     microphone = null;
   }
+  function cancelLookup() {
+    clearTimeout(lookupTimer);
+    lookup?.abort();
+    lookup = null;
+    voiceDraft = null;
+  }
   function teardown() {
+    cancelLookup();
+    clearTimeout(starterTimer);
     clearTimeout(poll);
     controller.abort();
     stopMic();
     stopSound();
     sheet.classList.remove('studio-setup');
     delete sheet.dataset.setupStep;
+    delete sheet.dataset.setupStage;
     codex = null;
     panel?.replaceChildren();
   }
@@ -221,6 +285,17 @@ export function startSetup(api, initial) {
     (event) => {
       const id = event.target.name;
       if (id === 'setup-found') return foundChoice();
+      if (id === 'setup-starter') {
+        selectedStarterID = fieldValue(id);
+        drawRecommendation();
+        $('[name=setup-starter]', panel)?.focus({ preventScroll: true });
+        return;
+      }
+      if (id === 'setup-account') {
+        const service = byID(scannedServices(scan), fieldValue(id));
+        if (service && namedProvider(service)) perform(() => openProvider(service));
+        return;
+      }
       if (id === 'setup-provider') return modelForm(fieldValue(id));
       if (id === 'setup-model') return perform(() => selectModel());
       if (id === 'setup-voice') {
@@ -237,11 +312,14 @@ export function startSetup(api, initial) {
   panel.addEventListener(
     'input',
     (event) => {
-      if (['setup-key', 'setup-url'].includes(event.target.name)) {
+      const id = event.target.name;
+      if (['setup-key', 'setup-url'].includes(id)) {
         savedID = '';
         models = [];
         $('#setup-models', panel)?.replaceChildren();
+        queueLookup('model');
       }
+      if (id === 'voice-token') queueLookup('voice');
     },
     { signal },
   );
@@ -251,7 +329,7 @@ export function startSetup(api, initial) {
       event.preventDefault();
       if (stage === 'model')
         perform(() => ($('#setup-models select,#setup-manual', panel) ? saveProfile() : discover()));
-      if (stage === 'voice') perform(connectVoice);
+      if (stage === 'voice' && !busy) queueLookup('voice', 0);
     },
     { signal },
   );
@@ -285,12 +363,16 @@ export function startSetup(api, initial) {
   function display(name, markup, step = 1) {
     if (!live()) return;
     clearTimeout(poll);
+    clearTimeout(starterTimer);
+    openAfterInstall = false;
+    cancelLookup();
     stopMic();
     stopSound();
     feedback('');
     txt('#sheet-error', '', sheet);
     stage = name;
     sheet.dataset.setupStep = String(step);
+    sheet.dataset.setupStage = name;
     const later = $('[data-setup=later]', sheet);
     later.hidden = name === 'done';
     later.textContent = name === 'voice' ? 'Skip voice setup' : 'Set up later';
@@ -323,20 +405,30 @@ export function startSetup(api, initial) {
     return 'Sign in with ChatGPT';
   }
 
-  function accountHint() {
-    return (
-      accountError ||
-      (codex?.signedIn
-        ? 'Signed in. Choose a model to test your access.'
-        : 'Use your ChatGPT plan through Codex.')
-    );
+  function permission() {
+    if (!api.current().localOnly) return '';
+    return h`<div class="setup-permission"><p>Online services are off. Allow them for this office to use your account. Work you send later may incur charges.</p>
+      ${button('allow', 'Allow online services', 'soft', 'lock')}</div>`;
+  }
+
+  async function enableHosted() {
+    if (!owner || !live()) return;
+    if (api.current().localOnly) await api.action('localOnly', { enabled: false });
+    if (!live() || api.current().localOnly) return;
+    $('.setup-permission', panel)?.remove();
+    if (stage === 'sign-in') return choose('chatgpt');
+    if (stage === 'voice') return queueLookup('voice', 0);
+    if (stage === 'model') {
+      if (fieldValue('setup-key')) return queueLookup('model', 0);
+      if (source?.configured || fieldValue('setup-provider') === 'codex') return discover();
+    }
   }
 
   function scanCounts() {
     if (scanError) return scanError;
     if (!scan) return 'Checking this office for models and voices…';
-    const count = scannedServices(scan).reduce((n, s) => n + s.models.length, 0);
-    const voices = (scan.voices || []).reduce((n, s) => n + s.voices.length, deviceVoices().length);
+    const count = scannedServices(scan).reduce((n, s) => n + (s.models?.length || 0), 0);
+    const voices = (scan.voices || []).reduce((n, s) => n + (s.voices?.length || 0), deviceVoices().length);
     return (
       count +
       ' model' +
@@ -351,15 +443,23 @@ export function startSetup(api, initial) {
   async function scanOffice() {
     if (!owner || scanning) return scanning;
     scanError = '';
+    const generation = starterGeneration;
+    const probe = setTimeout(() => {
+      if (live() && stage === 'welcome' && generation === starterGeneration && !starter) void checkStarter();
+    }, 750);
     const activeScan = get('setup/scan')
       .then((data) => {
         if (!live()) return;
         scan = data;
+        if (generation === starterGeneration && data.starter && starter?.state !== 'installing')
+          starter = data.starter;
       })
       .catch(() => {
-        scanError = 'Scan unavailable. Retry or connect manually.';
+        scanError = 'We couldn’t check your connections. Try again in Advanced or choose an account.';
+        if (live() && !starter) void checkStarter();
       })
       .finally(() => {
+        clearTimeout(probe);
         scanning = null;
         if (live() && stage === 'welcome') drawChoices();
         if (live() && stage === 'voice' && $('#setup-all-voices', panel) && scan) {
@@ -382,6 +482,18 @@ export function startSetup(api, initial) {
     const box = $('#setup-detected', panel);
     if (!box) return;
     const services = scannedServices(scan);
+    const accounts = services.filter(namedProvider);
+    mount(
+      $('#setup-providers', panel),
+      accounts.length
+        ? h`<label class="setup-picker">${icon('model', 20)}
+        <select name="setup-account" aria-label="Use another provider">
+          <option value="">Use another provider</option>
+          ${accounts.map((s) => h`<option value="${s.id}">${s.name}${s.configured ? ' · Connected' : ''}</option>`)}
+        </select>${icon('down', 17)}</label>`
+        : !scanning && row('provider', 'Use another provider', 'Connect with an API key', 'model'),
+    );
+    drawRecommendation();
     const linked = services.filter((s) => s.models?.length);
     const others = services.filter((s) => !s.models?.length && s.provider !== 'codex');
     const suggested = active();
@@ -397,9 +509,6 @@ export function startSetup(api, initial) {
         : null;
     const advanced = $('.setup-advanced', panel);
     if (advanced && scan?.onDevice) $('[data-setup=local]', advanced)?.remove();
-    const named = $('[data-setup=provider]', advanced || panel);
-    if (named && scan?.onDevice)
-      named.querySelector('small').textContent = 'OpenAI, Anthropic, Gemini or another HTTPS service';
     mount(
       box,
       h`<div class="setup-summary"><small id="setup-counts" role="status">${scanCounts()}</small>
@@ -459,7 +568,7 @@ export function startSetup(api, initial) {
     );
     paintEfforts(item);
     const selector = $('[name=setup-effort]', picked);
-    if (profile?.effort && [...selector.options].some((o) => o.value === profile.effort))
+    if (profile?.effort && selector.options && [...selector.options].some((o) => o.value === profile.effort))
       selector.value = profile.effort;
     if (source.provider === 'ollama' && !item.context && item.source !== 'model') {
       const service = source;
@@ -481,52 +590,335 @@ export function startSetup(api, initial) {
     }
   }
 
+  function recommendation() {
+    const state = api.current();
+    const services = scannedServices(scan);
+    const selectable = eligible(state).filter((p) => {
+      if (!p.ready) return false;
+      if (p.provider === 'starter') return !starter || starter.state === 'ready';
+      if (owner && p.local && scanning && !scan && !builtIn(p.provider)) return false;
+      if (p.local && /(:cloud|-cloud|@cloud|embed)/i.test(p.model)) return false;
+      const service = services.find(
+        (s) => s.provider === p.provider && (s.profileID === p.id || s.baseURL === p.baseURL),
+      );
+      if (p.local && scan && (!service || service.live === false)) return false;
+      if (service?.live && !byID(service.models, p.model)) return false;
+      return true;
+    });
+    const saved = byID(selectable, state.defaultModel) || selectable.find((p) => p.local);
+    if (saved) return { profile: saved };
+    // Only fresh, free loopback models can be proposed for a first connection.
+    for (const service of services) {
+      if (
+        builtIn(service.provider) ||
+        service.method !== 'local' ||
+        !service.configured ||
+        service.live === false ||
+        !onHost(service.provider, service.baseURL)
+      )
+        continue;
+      const item = service.models?.find((m) => m.id && !/(:cloud|-cloud|@cloud|embed)/i.test(m.id));
+      if (item) return { service, item };
+    }
+    if (selectable.length) return { profile: selectable[0] };
+    return null;
+  }
+
+  function localVoice() {
+    const preferred = preferredVoice(entry);
+    const saved = prefs?.voice;
+    if (
+      !preferred &&
+      saved &&
+      saved !== 'local:default' &&
+      (voiceProvider(saved) === 'local' ||
+        (!api.current().localOnly && byID(prefs.providers, voiceProvider(saved))?.ready))
+    )
+      return null;
+    return suggestedVoice(deviceVoices(), preferred);
+  }
+
+  function starterOptions() {
+    return (starter?.choices || []).filter((item) => item.id && item.name);
+  }
+  function selectedStarter() {
+    const choices = starterOptions();
+    const option =
+      byID(choices, selectedStarterID) ||
+      byID(choices, starter?.id) ||
+      choices.find((item) => item.state !== 'unavailable');
+    if (!option) return starter;
+    if (starter.state === 'failed' && (!starter.id || starter.id === option.id))
+      return { ...option, state: 'failed', detail: starter.detail };
+    return option;
+  }
+  function starterPane(primary, voiceLine) {
+    const current = selectedStarter();
+    if (!current || current.state === 'unavailable') return '';
+    const choices = starterOptions();
+    const installed = ['installed', 'ready'].includes(current.state);
+    const title = installed
+      ? 'Use this model'
+      : current.state === 'failed'
+        ? /paused/i.test(current.detail)
+          ? 'Resume download'
+          : 'Retry download'
+        : 'Download free model';
+    const offer = h`<div class="setup-start">
+      ${primary && h`<p>Run your Director privately with a free model. One download, no account needed.</p>`}
+      ${
+        choices.length > 1
+          ? h`<label class="setup-picker setup-model-picker">
+          ${icon('model', 18)}
+          <select name="setup-starter" aria-label="Free local model">
+            ${choices.map(
+              (option, i) => h`<option value="${option.id}" ${option.id === current.id && h`selected`}
+              ${option.state === 'unavailable' && h`disabled`}>${option.name}${
+                ['ready', 'installed'].includes(option.state)
+                  ? ' · Installed'
+                  : option.state === 'unavailable'
+                    ? ' · Unavailable'
+                    : i === 0
+                      ? ' · Suggested'
+                      : ' · ' + starterSize(option.bytes)
+              }</option>`,
+            )}
+          </select>${icon('down', 16)}
+        </label>`
+          : h`<strong>${current.name || 'Local model'}</strong>`
+      }
+      ${current.state !== 'failed' && current.detail && h`<small>${current.detail}</small>`}
+      ${current.state === 'failed' && h`<small role="alert">${current.detail || 'The download didn’t finish. Please try again.'}</small>`}
+      ${primary && voiceLine}
+      ${button(
+        'install',
+        title + (!installed && starterSize(current.bytes) ? ' · ' + starterSize(current.bytes) : ''),
+        primary ? 'solid' : 'soft',
+        installed ? 'arrow' : 'download',
+      )}
+    </div>`;
+    return primary
+      ? offer
+      : h`<details class="setup-alternative" ${selectedStarterID && h`open`}>
+      <summary>${installed ? 'Other local models' : 'Free local models'}</summary>${offer}</details>`;
+  }
+
+  function drawRecommendation() {
+    const box = $('#setup-recommendation', panel);
+    if (!box) return;
+    const choice = recommendation();
+    const device = localVoice();
+    const hostVoice = byID(scan?.voices, 'local');
+    const savedService = byID(prefs?.providers, voiceProvider(prefs?.voice));
+    const savedVoice =
+      byID(library, prefs?.voice) || byID(byID(scan?.voices, savedService?.id)?.voices, prefs?.voice);
+    const useSaved =
+      !device && savedService?.ready && (savedService.id === 'local' || !api.current().localOnly);
+    const voice =
+      device?.name ||
+      (useSaved && (savedVoice?.name || (savedService.id !== 'local' && 'Saved voice'))) ||
+      (hostVoice?.ready && 'System voice');
+    const voiceLine =
+      voice &&
+      h`<small class="setup-voice-label">${icon('wave', 16)}${voice} · ${useSaved && savedService.id !== 'local' ? savedService.name : 'Offline voice'}</small>`;
+    const ready = choice?.profile;
+    const connected = scannedServices(scan).find((s) => s.configured && namedProvider(s));
+    const linked = codex?.signedIn || connected;
+    const free = ['available', 'installed', 'failed'].includes(selectedStarter()?.state);
+    const online = ready && !ready.local;
+    const titleText = ready ? 'Your office is ready.' : 'Meet your Director.';
+    txt('#setup-greeting', titleText, panel);
+    const row = $('#setup-account', panel);
+    if (row) row.hidden = Boolean(!choice && codex?.signedIn && starter?.state !== 'installing');
+    const connectedName = codex?.signedIn ? 'ChatGPT' : connected?.name;
+    if (starter?.state === 'installing') {
+      const total = starter.bytes;
+      const received = Math.max(0, starter.received || 0);
+      const percent = total > 0 && Math.min(100, Math.floor((100 * received) / total));
+      mount(
+        box,
+        h`<div class="setup-start">
+        <p role="status">${percent === 100 ? 'Preparing your model…' : 'Downloading ' + (starter.name || 'your model') + '…'}</p>
+        <progress aria-label="Download progress" ${total > 0 && h`max="${total}" value="${received}"`}></progress>
+        <small>${total > 0 ? percent + '% · ' + (starterSize(received) || '0 MB') + ' of ' + starterSize(total) : 'Preparing your download…'}</small>
+        ${starter.choices?.length > 0 && button('pause-install', 'Pause download', 'soft', 'pause')}
+      </div>`,
+      );
+      scheduleStarterCheck();
+      return;
+    }
+    if (choice) {
+      const name = ready?.name || choice.item.name || choice.item.id;
+      mount(
+        box,
+        h`<div class="setup-start">
+        <p>${
+          online
+            ? 'We’ll use your connected account. Your plan or usage charges apply.'
+            : ready
+              ? 'Your Director can work privately with the model already here.'
+              : 'We found a local model. Agency will check it before opening your office.'
+        }</p>
+        <div class="setup-match">
+          <strong>${icon(online ? 'check' : 'shield', 17)}${name}</strong>${voiceLine}
+        </div>
+        ${button('quick', ready ? 'Open my office' : 'Use this model', 'solid', 'arrow')}
+        ${(free || starterOptions().length > 1) && starterPane(false)}
+      </div>`,
+      );
+    } else if (linked) {
+      mount(
+        box,
+        h`<div class="setup-start">
+        <p>You’re connected to ${connectedName}. Choose what you’d like to use with your Director.</p>
+        ${voiceLine}
+        ${button('linked', 'Continue with ' + connectedName, 'solid', 'arrow')}
+        ${free && starterPane(false)}
+      </div>`,
+      );
+    } else if (free) {
+      mount(box, starterPane(true, voiceLine));
+    } else if (starter?.state === 'ready') {
+      mount(
+        box,
+        h`<div class="setup-start"><p>${starter.name || 'Your local model'} is ready.</p>
+        ${voiceLine}${button('starter-ready', 'Open my office', 'solid', 'arrow')}</div>`,
+      );
+    } else if (!scan && scanning) {
+      mount(
+        box,
+        h`<p class="setup-search" role="status">${icon('search', 18)}Looking for your models, accounts and voices…</p>`,
+      );
+    } else {
+      mount(
+        box,
+        h`<p>${scanError || starter?.detail || 'Connect an account to give your Director a model. You can change it at any time.'}</p>`,
+      );
+    }
+  }
+
+  function scheduleStarterCheck() {
+    clearTimeout(starterTimer);
+    starterTimer = setTimeout(() => checkStarter(true), 1100);
+  }
+
+  async function checkStarter(polling = false) {
+    const generation = starterGeneration;
+    try {
+      const result = await get('setup/starter');
+      if (!live() || generation !== starterGeneration || stage !== 'welcome') return;
+      await updateStarter(result);
+    } catch (e) {
+      if (!live() || generation !== starterGeneration || stage !== 'welcome' || !polling) return;
+      starter = null;
+      mount(
+        $('#setup-recommendation', panel),
+        h`<p>We lost track of the download.</p>
+        ${button('check-download', 'Check progress', 'solid', 'refresh')}`,
+      );
+    }
+  }
+
+  async function updateStarter(result) {
+    if (!live() || !result?.state || stage !== 'welcome') return;
+    starter = { ...result, choices: result.choices || starter?.choices };
+    if (result.state === 'ready') {
+      await api.refresh(true);
+      if (!live() || stage !== 'welcome') return;
+      if (openAfterInstall) {
+        openAfterInstall = false;
+        return quickStart(getProfile(result.profileID || 'starter'));
+      }
+    }
+    drawRecommendation();
+  }
+
+  async function installStarter() {
+    const option = selectedStarter();
+    if (!owner || !option || starter?.state === 'installing' || option.state === 'unavailable') return;
+    if (option.state === 'ready' && getProfile(option.profileID)?.ready)
+      return quickStart(getProfile(option.profileID));
+    starterGeneration++;
+    clearTimeout(starterTimer);
+    feedback(option.state === 'installed' ? 'Preparing your model…' : 'Starting the download…');
+    const result = await post('setup/starter', option.id ? { id: option.id } : {});
+    if (!live()) return;
+    feedback('');
+    openAfterInstall = true;
+    await updateStarter(result);
+  }
+
+  async function quickStart(profile) {
+    if (!profile?.ready || !byID(eligible(api.current()), profile.id))
+      throw new Error('This model isn’t ready. Check again or choose another one.');
+    const device = localVoice();
+    if (owner && api.current().defaultModel !== profile.id) {
+      const shouldFollow =
+        $('[name=setup-director]', panel)?.checked ??
+        (!prefs?.fast || prefs.fast === api.current().defaultModel || !getProfile(prefs.fast)?.ready);
+      await api.action('defaultModel', { model: profile.id });
+      if (!live()) return;
+      if (shouldFollow) await post('voice/settings', { fast: profile.id });
+    }
+    if (!live()) return;
+    if (device) chooseDeviceVoice(entry, device.id);
+    api.selectModel(profile.id);
+    dismiss('done');
+    api.home();
+  }
+
   function welcome() {
     savedID = '';
     source = null;
     models = [];
     const existing = eligible(api.current());
-    const intro = owner
-      ? title('Choose your model', 'Set a default for new briefs, then give your Director a voice.')
-      : title('Set up this browser', 'You have access to the local models and rooms your host shared.');
-    const connect = accountLabel();
     display(
       'welcome',
-      h`${intro}
-      ${
-        owner &&
-        h`<div class="setup-primary">
-        ${button('chatgpt', connect, 'solid', codex?.signedIn ? 'arrow' : 'upRight', !codex)}
-        <small>${accountHint()}</small>
-      </div>`
-      }
-      ${owner && h`<div id="setup-detected" class="setup-fields"></div>`}
+      h`<div class="setup-view" aria-hidden="true"></div>
+      <div class="setup-title"><h3 id="setup-greeting" tabindex="-1">Meet your Director.</h3></div>
+      <div id="setup-recommendation" class="setup-fields"></div>
+      ${!owner && !active()?.ready && h`<p>Ask the owner to connect a model for this office. You can still try a voice on this device.</p>`}
       <div class="setup-list">
-        ${row('voices', owner ? 'Choose a voice' : 'Check this device', owner ? 'Device and connected voice libraries' : 'Try the microphone and local playback', 'phone')}
+        ${
+          owner &&
+          h`<div id="setup-account">
+          ${button('chatgpt', accountLabel(), 'soft', codex?.signedIn ? 'check' : 'upRight', !codex)}
+        </div>
+        <div id="setup-providers"></div>`
+        }
+        ${row('voices', owner ? 'Choose a voice' : 'Check this device', owner ? 'Device voices, ElevenLabs and Fish Audio' : 'Try your microphone and spoken replies', 'wave')}
+        ${owner && row('contacts', 'Set up Contact Desk', 'Email, texts and calls', 'room')}
+        ${owner && row('away', 'Keep working while I’m away', 'Private network or an always-on office', 'clock')}
         ${!owner && existing.length > 0 && row('existing', 'Select a local model', active()?.name, 'check')}
       </div>
       ${
         owner &&
-        h`<details class="setup-advanced"><summary>Manual setup</summary>
-        ${row('provider', 'Connect a model API', 'OpenAI, Anthropic, Gemini or another endpoint', 'model')}
-        ${!scan?.onDevice && row('local', 'Find local models', 'Ollama, LM Studio or MLX', 'screen')}
-        ${existing.length > 0 && row('existing', 'Use a saved model', active()?.name, 'check')}
+        h`<details class="setup-advanced"><summary>Advanced</summary>
+        <div class="setup-fields" id="setup-detected"></div>
+        ${row('provider', 'Custom connection', 'Set an address or enter a model ID', 'model')}
+        ${!scan?.onDevice && row('local', 'Local services', 'Ollama, LM Studio or MLX', 'screen')}
+        ${existing.length > 0 && row('existing', 'Saved models', active()?.name, 'check')}
       </details>`
       }`,
     );
-    if (owner) drawChoices();
+    if (owner) {
+      drawChoices();
+      if (codex) updateAccount();
+    } else if (active()?.ready) drawRecommendation();
   }
 
   async function status() {
+    const generation = ++loginGeneration;
     try {
       const reply = await get('setup');
-      if (!live() || !['welcome', 'sign-in'].includes(stage)) return;
+      if (generation !== loginGeneration || !live() || !['welcome', 'sign-in'].includes(stage)) return;
       codex = reply.codex;
       accountError = '';
+      if (stage === 'sign-in' && codex.signedIn && !busy) return perform(() => choose('chatgpt'));
       if (stage === 'sign-in') signInPage();
       else if (stage === 'welcome') updateAccount();
     } catch {
-      if (!live() || !['welcome', 'sign-in'].includes(stage)) return;
+      if (generation !== loginGeneration || !live() || !['welcome', 'sign-in'].includes(stage)) return;
       codex = { available: false };
       accountError = 'Couldn’t check this host. Retry or choose another provider.';
       if (stage === 'sign-in') signInPage();
@@ -535,29 +927,38 @@ export function startSetup(api, initial) {
   }
 
   function updateAccount() {
-    // Do not steal focus or replace controls if someone is already navigating.
-    const area = $('.setup-primary', panel);
+    const area = $('#setup-account', panel);
     if (!area) return;
     const c = $('button', area);
-    c.disabled = false;
-    mount(c, h`${icon(codex.signedIn ? 'arrow' : 'upRight', 17)}${accountLabel()}`);
-    txt('small', accountHint(), area);
+    c.disabled = !codex;
+    mount(c, h`${icon(codex?.signedIn ? 'check' : 'upRight', 17)}${accountLabel()}`);
+    const advanced = $('.setup-advanced', panel);
+    $('[data-setup=logout]', panel)?.remove();
+    if (codex?.browser && loopback() && codex.signedIn && advanced) {
+      const actions = document.createElement('div');
+      mount(actions, button('logout', 'Sign out of ChatGPT', 'linkish', 'logout'));
+      advanced.append(actions.firstElementChild);
+    }
+    drawRecommendation();
   }
 
   function signInPage() {
     if (codex?.signedIn) {
       display(
         'sign-in',
-        h`${title('Signed in to ChatGPT', 'Check which models your plan offers on this host.')}
+        h`${title('Signed in to ChatGPT', 'Use your plan with your Director.')}
         ${button('chatgpt', 'Continue with ChatGPT', 'solid', 'arrow')}
         ${button('back', 'Other connections', 'linkish', 'left')}`,
       );
       return;
     }
     if (['pending', 'starting'].includes(codex?.state)) {
-      const link = verificationLink(codex.verificationUri);
+      const browser = Boolean(codex.browser);
+      const link = browser
+        ? loopback() && !codex.userCode && browserSignInLink(codex.verificationUri)
+        : verificationLink(codex.verificationUri);
       const waiting = codex.state === 'starting';
-      const ready = link && codex.userCode;
+      const ready = !waiting && link && (browser || codex.userCode);
       if (
         stage !== 'sign-in' ||
         !$('#setup-login', panel) ||
@@ -566,10 +967,10 @@ export function startSetup(api, initial) {
       ) {
         display(
           'sign-in',
-          h`${title('Sign in with ChatGPT', ready ? 'Enter this one-time code on OpenAI’s sign-in page. Keep it private.' : waiting ? 'Requesting a code from OpenAI…' : 'Finish signing in on the device that started this request.')}
+          h`${title('Sign in with ChatGPT', ready ? (browser ? 'Finish signing in with OpenAI in the other tab. If it didn’t open, use the link below.' : 'Enter this one-time code on OpenAI’s sign-in page. Keep it private.') : waiting ? 'Opening OpenAI sign-in…' : 'Finish signing in on the device that started this request.')}
           <div id="setup-login">${
             ready &&
-            h`<code>${codex.userCode}</code>
+            h`${!browser && h`<code>${codex.userCode}</code>`}
             <a class="btn solid" href="${link}" rel="noopener noreferrer" referrerpolicy="no-referrer" target="_blank">Open OpenAI sign-in ${icon('upRight', 17)}</a>`
           }</div>
           ${button('cancel-login', ready || waiting ? 'Cancel sign-in' : 'Back', 'linkish', 'left')}`,
@@ -597,6 +998,62 @@ export function startSetup(api, initial) {
     );
   }
 
+  function queueLookup(kind, delay = 380) {
+    cancelLookup();
+    feedback('');
+    txt('#sheet-error', '', sheet);
+    const voice = kind === 'voice';
+    const id = voice && fieldValue('setup-speaker');
+    const key = fieldValue(voice ? 'voice-token' : 'setup-key');
+    if (voice) $('#setup-voice-results', panel)?.replaceChildren();
+    if (key?.trim().startsWith('abl_') && (voice || source?.id !== 'refuseless')) {
+      return fail('This looks like a Refuseless key. Choose Refuseless under models to use it.');
+    }
+    if (!owner || !live() || api.current().localOnly) return;
+    if (voice) {
+      if (!['elevenlabs', 'fish', 'openai'].includes(id)) return;
+      if (!key && !byID(prefs.providers, id)?.configured) return;
+    } else if (!namedProvider(source) || !key) return;
+    // Never put the key into the DOM, a URL, storage or a retry log. The
+    // request can be interrupted even after the server has started replying.
+    const current = (lookup = new AbortController());
+    lookupTimer = setTimeout(async () => {
+      if (!live() || current.signal.aborted || api.current().localOnly) return;
+      try {
+        if (voice) await readVoiceDraft(id, key, current.signal);
+        else await discover(current.signal);
+      } catch (e) {
+        if (!live() || current.signal.aborted) return;
+        if (voice && [404, 405].includes(e.status)) {
+          feedback('');
+          mount(
+            $('#setup-voice-results', panel),
+            h`<small>This office needs to save a key before it can list voices.</small>
+            ${button('legacy-voice', 'Save key and load voices', 'soft', 'lock')}`,
+          );
+          return;
+        }
+        fail(
+          voice
+            ? 'We couldn’t load these voices. Check the key or choose another library.'
+            : 'We couldn’t load these models. Check your key or try again in Advanced.',
+        );
+      }
+    }, delay);
+  }
+
+  async function openProvider(service) {
+    if (!owner || !service) return;
+    modelForm(service.provider, service);
+    if (service.method === 'local') return discover();
+    if (!service.configured || api.current().localOnly || !namedProvider(service)) return;
+    if (service.live && service.models?.length) {
+      models = service.models;
+      return modelOptions();
+    }
+    return discover();
+  }
+
   function modelForm(provider, service = null) {
     if (!owner) return;
     source = service;
@@ -604,24 +1061,35 @@ export function startSetup(api, initial) {
     models = [];
     const codex = provider === 'codex';
     const local = localProviders.includes(provider);
+    const automatic = namedProvider(service);
     const choices = providers.filter(([id]) => id !== 'codex' && localProviders.includes(id) === local);
+    const controls = h`<div class="setup-inline">
+      ${button('discover', 'Find models', 'soft', 'search')}
+      ${!codex && button('manual', 'Enter model ID', 'linkish')}
+    </div>`;
+    const key =
+      service &&
+      field('setup-key', service.name + ' API key', '', {
+        type: 'password',
+        autocomplete: 'new-password',
+        placeholder: service.configured ? 'Use saved key or paste a new one' : 'Paste your key here',
+        hint: automatic
+          ? 'We’ll check the models available to this key. Nothing is saved until you choose Save and test.'
+          : '',
+      });
     display(
       'model',
       h`${title(
-        service
-          ? service.name
-          : codex
-            ? 'Choose a ChatGPT model'
-            : local
-              ? 'Find a local model'
-              : 'Connect a model API',
-        service
-          ? service.detail || 'Use the existing provider connection, or connect your account.'
-          : codex
-            ? 'These models and reasoning levels are available to your account.'
-            : local
-              ? 'Choose an installed model or enter a service address.'
-              : 'Use a provider key or a credential already configured on the host. API billing is separate from ChatGPT.',
+        service?.name || (codex ? 'Your ChatGPT plan' : local ? 'Find a local model' : 'Custom connection'),
+        automatic
+          ? 'Choose how you’d like your Director to work.'
+          : service
+            ? service.baseURL || service.detail
+            : codex
+              ? 'Choose a model from your account. You can leave reasoning on Automatic.'
+              : local
+                ? 'Choose an installed model or enter a service address.'
+                : 'Use your provider’s key and address. API billing is separate from ChatGPT.',
       )}
       <form class="setup-fields" autocomplete="off">
         ${
@@ -629,18 +1097,16 @@ export function startSetup(api, initial) {
             ? h`<input type="hidden" name="setup-provider" value="${service.provider}">
             <input type="hidden" name="setup-url" value="${service.baseURL}">
             ${accountPage(service)}
-            ${!service.configured && service.method === 'api' && field('setup-key', 'API key', '', { type: 'password', autocomplete: 'new-password', placeholder: 'From your ' + service.name + ' account' })}`
+            ${service.method === 'api' && key}`
             : codex
               ? h`<input type="hidden" name="setup-provider" value="codex">`
               : h`${select('setup-provider', 'Provider', choices, provider)}
-            ${field('setup-url', 'Base URL', '', { type: 'url', required: provider === 'compatible', placeholder: provider === 'compatible' ? 'https://your-host.example/v1' : 'Use provider default', hint: 'Use HTTPS outside this host. Keep credentials out of URLs.' })}
-            ${field('setup-key', 'API key', '', { type: 'password', autocomplete: 'new-password', placeholder: local ? 'Optional' : 'Use a saved host key or enter one' })}`
+            ${field('setup-url', 'Base URL', '', { type: 'url', required: provider === 'compatible', placeholder: provider === 'compatible' ? 'https://your-host.example/v1' : 'Use provider default', hint: 'Use HTTPS for remote services. Keep credentials out of URLs.' })}
+            ${field('setup-key', 'API key', '', { type: 'password', autocomplete: 'new-password', placeholder: local ? 'Optional' : 'Use a saved key or enter one' })}`
         }
-        <div class="setup-inline">
-          ${button('discover', 'Find models', 'soft', 'search')}
-          ${!codex && button('manual', 'Enter model ID', 'linkish')}
-        </div>
+        ${!local && permission()}
         <div class="setup-fields" id="setup-models"></div>
+        ${automatic || codex ? h`<details class="setup-advanced"><summary>Advanced</summary>${controls}</details>` : controls}
       </form>
       ${button('back', 'Other connections', 'linkish', 'left')}`,
     );
@@ -666,7 +1132,11 @@ export function startSetup(api, initial) {
       )
         throw new Error('Use a trusted HTTPS or local endpoint without credentials or query parameters.');
     }
-    if (scan?.onDevice && onHost(provider, baseURL))
+    if (
+      fieldValue('setup-key')?.trim().startsWith('abl_') &&
+      (provider !== 'compatible' || baseURL.replace(/\/$/, '') !== 'https://api.refuseless.com/v1')
+    ) throw new Error('Choose Refuseless to use this key.');
+    if (scan?.onDevice && !builtIn(provider) && onHost(provider, baseURL))
       throw new Error('Choose the HTTPS address of a reachable provider.');
     return {
       provider,
@@ -704,15 +1174,17 @@ export function startSetup(api, initial) {
   function paintEfforts(model) {
     const provider = fieldValue('setup-provider');
     const choices = effortChoices(model, provider);
-    const facts = [];
-    const context = modelContext(model, onHost(provider, fieldValue('setup-url')));
-    if (context > 0) facts.push(context.toLocaleString() + ' tokens of context');
-    if (choices.length < 2) facts.push('No adjustable levels reported');
-    else if (model.source === 'adapter') facts.push('Suggested by the adapter. Test to confirm.');
-    else facts.push('Available for this model');
     mount(
       $('#setup-efforts', panel),
-      select('setup-effort', 'Reasoning', choices, 'auto', facts.join(' · ')),
+      choices.length > 1
+        ? select(
+            'setup-effort',
+            'Reasoning',
+            choices,
+            'auto',
+            model.source === 'adapter' ? 'Suggested settings. Check support when you test the model.' : '',
+          )
+        : h`<input type="hidden" name="setup-effort" value="auto"><small>Reasoning uses the model’s default.</small>`,
     );
   }
 
@@ -738,17 +1210,37 @@ export function startSetup(api, initial) {
     }
   }
 
-  async function discover() {
+  async function discover(requestSignal = signal) {
+    if (requestSignal === signal) cancelLookup();
     const input = connection();
+    if (
+      requestSignal !== signal &&
+      (!namedProvider(source) ||
+        input.provider !== source.provider ||
+        input.baseURL !== (source.baseURL || '') ||
+        api.current().localOnly)
+    )
+      return;
+    if (source?.method === 'api' && !source.configured && !input.key && !savedID)
+      throw new Error('Paste your API key first.');
+    if ($('.setup-permission', panel) && api.current().localOnly)
+      throw new Error('Allow online services to check this account.');
     if (savedID && !input.key) input.profileID = savedID;
     if (!onHost(input.provider, input.baseURL) && !(await allowHosted())) return;
     if (!live()) return;
     feedback('Reading available models…');
-    const found = await post('setup/catalog', input);
-    if (!live()) return;
+    const found = await api.post('setup/catalog', input, requestSignal);
+    if (
+      !live() ||
+      requestSignal.aborted ||
+      stage !== 'model' ||
+      input.key !== fieldValue('setup-key') ||
+      (api.current().localOnly && !onHost(input.provider, input.baseURL))
+    )
+      return;
     models = found.models || [];
     if (!models.length) {
-      if (input.provider !== 'codex') modelOptions(true);
+      if (input.provider !== 'codex' && !namedProvider(source)) modelOptions(true);
       throw new Error('No models returned. Check provider access or try another connection.');
     }
     modelOptions();
@@ -768,7 +1260,7 @@ export function startSetup(api, initial) {
     );
   }
 
-  async function testProfile(profile, preapproved = false) {
+  async function testProfile(profile, preapproved = false, quick = false) {
     if (!owner || !profile) throw new Error('Choose an available profile.');
     if (
       !preapproved &&
@@ -782,27 +1274,35 @@ export function startSetup(api, initial) {
     const checked = getProfile(profile.id);
     if (!checked?.ready)
       throw new Error('The host could not confirm this model. Check it again before continuing.');
-    verified(checked);
+    return quick ? quickStart(checked) : verified(checked);
   }
 
-  async function saveProfile() {
-    const input = connection();
-    const id = fieldValue('setup-model');
+  async function saveProfile(quick = null) {
+    cancelLookup();
+    const service = quick?.service || source;
+    const input = quick
+      ? {
+          provider: service.provider,
+          baseURL: service.baseURL,
+          profileID: service.profileID,
+        }
+      : connection();
+    const id = quick?.item.id || fieldValue('setup-model');
     if (!id) throw new Error('Choose a model or enter its exact ID.');
-    const selected = $('#setup-manual', panel) ? null : byID(models, id);
-    const request = fieldValue('setup-effort');
+    const selected = quick?.item || ($('#setup-manual', panel) ? null : byID(models, id));
+    const request = quick ? 'auto' : fieldValue('setup-effort');
     const effort = effortChoices(selected, input.provider).some(([v]) => v === request) ? request : 'auto';
     const local = onHost(input.provider, input.baseURL) && !/(:cloud|-cloud|@cloud)/i.test(id);
-    const current = matchProfile(source, selected);
+    const current = matchProfile(service, selected);
     if (
-      source &&
-      !source.configured &&
-      source.method === 'api' &&
+      service &&
+      !service.configured &&
+      service.method === 'api' &&
       !input.key &&
       !input.profileID &&
       !savedID
     ) {
-      if (stage === 'welcome') return modelForm(source.provider, source);
+      if (stage === 'welcome') return modelForm(service.provider, service);
       throw new Error('Enter your provider API key first.');
     }
     if (
@@ -812,15 +1312,23 @@ export function startSetup(api, initial) {
         (effort === 'auto' && ['', 'inherit', 'auto'].includes(current.effort || '')))
     ) {
       if (!local && !(await allowHosted())) return;
-      return current.ready ? verified(current) : testProfile(current);
+      if (current.ready) return quick ? quickStart(current) : verified(current);
+      return testProfile(current, false, Boolean(quick));
     }
-    if (!(await costConsent(input.baseURL || providerName(input.provider), local)) || !live()) return;
+    if (
+      !(await costConsent(
+        (namedProvider(service) && service.name) || input.baseURL || providerName(input.provider),
+        local,
+      )) ||
+      !live()
+    )
+      return;
     const profile = {
       id: savedID || 'setup-' + newId(),
       provider: input.provider,
       model: id,
       name:
-        (source?.name || (input.provider === 'codex' ? 'ChatGPT' : providerName(input.provider))) +
+        (service?.name || (input.provider === 'codex' ? 'ChatGPT' : providerName(input.provider))) +
         ' · ' +
         id,
       baseURL: input.baseURL,
@@ -832,7 +1340,7 @@ export function startSetup(api, initial) {
       inputPrice: 0,
       outputPrice: 0,
     };
-    feedback('Saving the connection on the host…');
+    feedback('Saving your connection…');
     const result = await api.action('profile', {
       profile,
       ...(input.key ? { key: input.key } : input.profileID ? { id: input.profileID } : {}),
@@ -844,7 +1352,7 @@ export function startSetup(api, initial) {
       keyField.value = '';
       keyField.placeholder = 'Use the saved key';
     }
-    await testProfile(getProfile(result.id), true);
+    await testProfile(getProfile(result.id), true, Boolean(quick));
   }
 
   function existingModels() {
@@ -875,16 +1383,18 @@ export function startSetup(api, initial) {
     display(
       'verified',
       h`${title('Model connected', profile.name)}
+      <details class="setup-advanced"><summary>Connection details</summary>
       <dl class="setup-facts">
         <div><dt>Connection</dt><dd>${profile.local ? 'On this host' : 'Hosted'}</dd></div>
         <div><dt>Reasoning</dt><dd>${actual === 'unsupported' ? 'Provider default' : effortChoices(byID(models, profile.model), profile.provider).find(([v]) => v === actual)?.[1] || human(actual || 'default')}</dd></div>
         ${profile.context > 0 && h`<div><dt>Context</dt><dd>${profile.context.toLocaleString()} tokens</dd></div>`}
       </dl>
-      <p>Use this model for new briefs. Work in progress keeps its current model.</p>
       <label class="check"><input type="checkbox" name="setup-director" checked>
-        <span>Use for the Director too</span></label>
+        <span>Use for the Director too</span></label></details>
+      <p>Use this model for new briefs. Work in progress keeps its current model.</p>
       ${!profile.local && h`<small>Hosted conversations need your approval. Keep a local Director for hands-free turns.</small>`}
-      ${button('default', 'Use this model', 'solid', 'arrow')}
+      ${button('verified-use', 'Open my office', 'solid', 'arrow')}
+      ${button('default', 'Choose a voice first', 'soft', 'wave')}
       ${button('back', 'Other connections', 'linkish', 'left')}`,
     );
   }
@@ -970,7 +1480,7 @@ export function startSetup(api, initial) {
   async function voices() {
     display(
       'voice',
-      h`${title('Hear your Director', 'Checking the voice routes available to this office…')}
+      h`${title('Hear your Director', 'Checking your voices…')}
       ${micControls()}${button('back', 'Back to models', 'linkish', 'left')}`,
       2,
     );
@@ -983,6 +1493,7 @@ export function startSetup(api, initial) {
         return {
           ...detected,
           ...p,
+          name: p.id === 'local' ? 'Office voices' : p.name,
           models: detected?.models?.length ? detected.models : p.models,
           source: detected?.source || 'unknown',
           voices: detected?.voices || [],
@@ -1001,9 +1512,13 @@ export function startSetup(api, initial) {
       h`${title(
         'Hear your Director',
         owner
-          ? 'Pick a voice and check your microphone. Voice API keys are separate from ChatGPT.'
+          ? 'Use a voice on this device or connect a voice account.'
           : 'Check your microphone and preview the voices available on your host.',
       )}
+      <div id="setup-all-voices"></div>
+      <div id="setup-service" class="setup-fields"></div>
+      <details class="setup-advanced"><summary>Microphone and advanced settings</summary>
+      <div class="setup-fields">
       ${micControls()}
       ${
         owner &&
@@ -1015,8 +1530,6 @@ export function startSetup(api, initial) {
           fast,
         )
       }
-      <div id="setup-all-voices"></div>
-      <div id="setup-service" class="setup-fields"></div>
       ${
         owner &&
         h`<div id="setup-recognition">${
@@ -1031,12 +1544,12 @@ export function startSetup(api, initial) {
             : h`<p>Recognition is unavailable. Connect a speech provider or type to the Director.</p>`
         }</div>`
       }
-      <div class="setup-inline">${button('back', 'Models', 'linkish', 'left')}
+      </div></details>
+      <div class="setup-inline">${button('back', 'Back', 'linkish', 'left')}
         ${button('finish', owner ? 'Save and continue' : 'Continue', 'solid', 'arrow')}</div>`,
       2,
     );
-    const device = preferredVoice(entry);
-    drawVoices(device || prefs.voice);
+    drawVoices(preferredVoice(entry) || (prefs.voice === 'local:default' && localVoice()?.id) || prefs.voice);
     if (host?.tts && !byID(scan?.voices, 'local')?.voices?.length) {
       // Leave other controls active while a slower system voice list arrives.
       void get('voice/voices?provider=local')
@@ -1059,7 +1572,7 @@ export function startSetup(api, initial) {
     const existing = byID(library, preferred);
     const service = preferred?.startsWith('connect:') && byID(all, preferred.slice(8));
     const selected =
-      existing || service ? preferred : byID(library, 'local:default')?.id || all[0].voices[0]?.id || '';
+      existing || service ? preferred : localVoice()?.id || byID(library, 'local:default')?.id || '';
     mount(
       $('#setup-all-voices', panel),
       h`<label class="field"><span>Voice</span>
@@ -1072,39 +1585,47 @@ export function startSetup(api, initial) {
           ${g.voices.map((v) => h`<option value="${v.id}" ${selected === v.id && h`selected`}>${v.name || 'Unnamed voice'}${v.language ? ' · ' + v.language : ''} · ${g.name}</option>`)}
         </optgroup>`,
           )}
-        ${owner && all.filter((g) => (!g.voices.length || g.id === service?.id) && !['local', 'device'].includes(g.id)).map((g) => h`<option value="connect:${g.id}" ${selected === 'connect:' + g.id && h`selected`}>${g.voices.length ? 'Choose a voice from ' : g.ready ? 'Load ' : 'Connect '}${g.name}</option>`)}
+        ${owner && h`<optgroup label="Voice accounts">${all.filter((g) => ['elevenlabs', 'fish', 'openai'].includes(g.id)).map((g) => h`<option value="connect:${g.id}" ${selected === 'connect:' + g.id && h`selected`}>${g.configured ? 'Browse ' : 'Connect '}${g.name}</option>`)}</optgroup>`}
       </select></label>`,
     );
     if (!preserve) voiceFields(service?.id || voiceProvider(selected));
   }
 
   function voiceFields(id) {
+    cancelLookup();
     const p = byID(voiceGroups, id);
     stopSound();
     feedback('');
     txt('#sheet-error', '', sheet);
     const device = id === 'device';
-    const needsLink = owner && id !== 'local' && !device && (!p?.configured || !p?.ready);
-    const blocked = p?.source === 'library';
     const selected = byID(library, fieldValue('setup-voice'));
+    const needsLink =
+      owner &&
+      id !== 'local' &&
+      !device &&
+      (!selected || !p?.configured || !p?.ready || p?.source === 'library');
+    $('[data-setup=finish]', panel).hidden = Boolean(needsLink);
     mount(
       $('#setup-service', panel),
-      h`
-      <input type="hidden" name="setup-speaker" value="${id}">
-      ${device && h`<small>Spoken replies use this browser’s local speech engine.</small>`}
-      ${blocked && h`<small>From your voice library. Connect ${p.name} to verify this voice before playback.</small>`}
+      h`<input type="hidden" name="setup-speaker" value="${id}">
+      ${device && h`<small>This voice works offline on this device.</small>`}
+      ${p?.source === 'library' && h`<small>We’ll check this saved voice with ${p.name} before playback.</small>`}
       ${
         needsLink &&
         h`<form class="setup-fields" autocomplete="off">
-        ${accountPage(p)}
-        ${!p?.configured && field('voice-token', p.name + ' API key', '', { type: 'password', required: true, autocomplete: 'new-password', placeholder: 'Saved on the office host' })}
-        ${button('connect-voice', p?.configured ? 'Enable hosted voices' : 'Connect and verify', 'soft', 'lock')}
-      </form>`
+          ${accountPage(p)}
+          ${field('voice-token', p.name + ' API key', '', {
+            type: 'password',
+            autocomplete: 'new-password',
+            placeholder: p.configured ? 'Use saved key or paste a new one' : 'Paste your key here',
+            hint: 'We’ll look up your voices and speech models. You decide whether to save the key.',
+          })}
+          ${permission()}
+          <div id="setup-voice-results" class="setup-fields"></div>
+        </form>`
       }
-      ${!needsLink && p?.ready && (blocked || !selected) && button('load-voices', 'Load ' + p.name + ' voices', 'soft', 'refresh')}
       ${
         !needsLink &&
-        !blocked &&
         selected &&
         h`<div class="setup-sample">
         ${
@@ -1113,34 +1634,93 @@ export function startSetup(api, initial) {
                 'setup-synthesis',
                 'Speech model',
                 p.models.map((m) => [m, m]),
-                prefs.options?.[p.id]?.model,
+                prefs.options?.[id]?.model,
               )
             : h`<small>${device ? 'This device' : p?.name}</small>`
         }
         ${button('preview', 'Preview', 'soft', 'play')}
       </div><div id="setup-preview"></div>`
       }
-      ${!device && id === 'local' && !p?.tts && h`<p>Choose a device voice or connect another service for spoken replies.</p>`}
-    `,
+      ${!device && id === 'local' && !p?.tts && h`<p>Choose a device voice or connect another service for spoken replies.</p>`}`,
+    );
+    if (needsLink && p.configured) queueLookup('voice', 0);
+  }
+
+  async function readVoiceDraft(provider, key, signal) {
+    const group = byID(voiceGroups, provider);
+    if (!group) return;
+    feedback('Finding your ' + group.name + ' voices…');
+    const result = await voiceCatalog(
+      provider,
+      (cursor) => {
+        if (!live() || api.current().localOnly) throw new Error('Online services are off.');
+        return api.post('voice/catalog', { provider, key, ...(cursor && { cursor }) }, signal);
+      },
+      signal,
+    );
+    if (
+      !live() ||
+      signal.aborted ||
+      fieldValue('setup-speaker') !== provider ||
+      fieldValue('voice-token') !== key ||
+      api.current().localOnly
+    )
+      return;
+    if (!result.voices.length) {
+      feedback('No voices were found in that account. Try a different library or a device voice.');
+      return;
+    }
+    feedback('');
+    voiceDraft = result;
+    const choices = result.voices.map((v) => [
+      v.id,
+      (v.name || 'Unnamed voice') + (v.language ? ' · ' + v.language : ''),
+    ]);
+    const current = byID(result.voices, fieldValue('setup-voice')) || byID(result.voices, prefs.voice);
+    mount(
+      $('#setup-voice-results', panel),
+      h`<small role="status">${result.voices.length} ${result.voices.length === 1 ? 'voice' : 'voices'} found</small>
+      ${select('setup-voice-choice', group.name + ' voice', choices, current?.id)}
+      ${
+        result.models.length > 0 &&
+        select(
+          'setup-synthesis',
+          'Speech model',
+          result.models.map((m) => [m, m]),
+          prefs.options?.[provider]?.model,
+          result.detail,
+        )
+      }
+      <small>Spoken replies use your ${group.name} account and may cost credits.</small>
+      ${button('connect-voice', key ? 'Save key and use voice' : 'Use this voice', 'solid', 'check')}`,
     );
   }
 
-  async function connectVoice() {
-    if (!owner) return;
+  async function connectVoice(legacy = false) {
+    if (!owner || api.current().localOnly) return;
     const id = fieldValue('setup-speaker');
-    const p = byID(prefs.providers, id);
-    if (!p || id === 'local') return;
+    const group = byID(voiceGroups, id);
     const token = fieldValue('voice-token');
-    if (!token && !p.configured) throw new Error('Enter the provider’s voice API key.');
-    if (!(await allowHosted())) return;
-    feedback('Checking the voice service…');
-    if (token) await post('voice/key', { provider: id, key: token });
-    if (!live()) return;
-    const credential = $('[name=voice-token]', panel);
-    if (credential) credential.value = '';
-    const previous = fieldValue('setup-stt');
+    const chosen = byID(voiceDraft?.voices, fieldValue('setup-voice-choice'));
+    const version = fieldValue('setup-synthesis');
+    if (!group || !['elevenlabs', 'fish', 'openai'].includes(id) || (!token && !group.configured)) return;
+    if (
+      !legacy &&
+      (!chosen || voiceProvider(chosen.id) !== id || (version && !voiceDraft.models.includes(version)))
+    )
+      return;
+    feedback('Saving your voice choice…');
+    if (token) {
+      await post('voice/key', { provider: id, key: token });
+      if (!live()) return;
+      $('[name=voice-token]', panel).value = '';
+    }
     prefs = await get('voice/settings');
     if (!live()) return;
+    const provider = byID(prefs.providers, id);
+    if (!provider?.ready || api.current().localOnly)
+      throw new Error('This voice service isn’t available. Check your connection.');
+    Object.assign(group, provider);
     const inputs = prefs.providers.filter((p) => p.ready && p.stt);
     if (inputs.length)
       mount(
@@ -1149,13 +1729,17 @@ export function startSetup(api, initial) {
           'setup-stt',
           'Speech recognition',
           inputs,
-          previous || id,
+          fieldValue('setup-stt') || prefs.stt,
           'Hosted conversations need approval before you connect.',
         ),
       );
-    const group = byID(voiceGroups, id);
-    if (group) Object.assign(group, byID(prefs.providers, id));
-    await loadVoices();
+    if (legacy) return loadVoices();
+    group.voices = voiceDraft.voices;
+    if (voiceDraft.models.length) group.models = voiceDraft.models;
+    group.source = 'provider';
+    drawVoices(chosen.id);
+    if (version) $('[name=setup-synthesis]', panel).value = version;
+    await finish();
   }
 
   async function loadVoices() {
@@ -1168,7 +1752,11 @@ export function startSetup(api, initial) {
     if (!group) return;
     const previous = fieldValue('setup-voice');
     feedback('Checking the provider library…');
-    const result = await get('voice/voices?' + new URLSearchParams({ provider: service }));
+    const result = await voiceCatalog(
+      service,
+      (cursor) => get('voice/voices?' + new URLSearchParams({ provider: service, cursor })),
+      signal,
+    );
     if (!live()) return;
     feedback('');
     const choices = (result.voices || []).filter((v) => voiceProvider(v.id) === service);
@@ -1282,8 +1870,13 @@ export function startSetup(api, initial) {
     }
     if (!live()) return;
     chooseDeviceVoice(entry, device ? voice : '');
-    remember('done');
     const model = getProfile(api.selectedModel());
+    if (owner && !model?.ready) {
+      welcome();
+      feedback('Voice saved. Choose how you’d like to start.');
+      return;
+    }
+    remember('done');
     const outputProvider = byID(prefs.providers, voiceProvider(prefs.voice));
     const voiceName = device
       ? byID(library, voice)?.name || 'This device'
@@ -1309,27 +1902,115 @@ export function startSetup(api, initial) {
       </dl>
       ${button('done', 'Open office', 'solid', 'arrow')}
       ${canTalk && button('director', 'Open Director', 'soft', 'phone')}
-      ${owner && button('link', 'Link my device', 'linkish', 'screen')}`,
+      ${owner && button('link', 'Link my device', 'linkish', 'screen')}
+      ${owner && button('away', 'Keep working while I’m away', 'linkish', 'clock')}`,
       3,
     );
   }
 
   async function choose(op) {
     switch (op) {
-      case 'chatgpt':
+      case 'contacts':
         if (!owner) return;
+        display('contacts', h`${title('Contact Desk', 'Give a room an address or a number. You control every reply.')}
+          <div class="setup-fields" id="setup-contact"><p role="status">Checking your connections…</p></div>
+          ${button('back', 'Back to setup', 'linkish', 'left')}`);
+        return contactSetup($('#setup-contact', panel), api, signal);
+      case 'away':
+        if (!owner) return;
+        display(
+          'away',
+          h`<div class="setup-hosting"></div>${button('back', 'Back to setup', 'linkish', 'left')}`,
+        );
+        hosting($('.setup-hosting', panel), api);
+        $('.setup-hosting h2', panel)?.focus({ preventScroll: true });
+        return;
+      case 'pause-install': {
+        if (!owner || starter?.state !== 'installing') return;
+        openAfterInstall = false;
+        starterGeneration++;
+        clearTimeout(starterTimer);
+        try {
+          return await updateStarter(await post('setup/starter', { action: 'cancel' }));
+        } finally {
+          if (live() && stage === 'welcome' && starter?.state === 'installing') scheduleStarterCheck();
+        }
+      }
+      case 'install':
+        return installStarter();
+      case 'check-download':
+        return checkStarter(true);
+      case 'starter-ready':
+        await api.refresh(true);
+        if (live()) return quickStart(getProfile(starter.profileID || 'starter'));
+        return;
+      case 'linked':
+        if (codex?.signedIn) return choose('chatgpt');
+        return openProvider(scannedServices(scan).find((s) => s.configured && namedProvider(s)));
+      case 'quick': {
+        const choice = recommendation();
+        if (choice?.profile) return quickStart(choice.profile);
+        if (!choice?.service || !owner) return drawRecommendation();
+        return saveProfile(choice);
+      }
+      case 'verified-use':
+        return quickStart(getProfile(savedID));
+      case 'allow':
+        return enableHosted();
+      case 'logout':
+        if (!owner || !codex?.browser || !codex.signedIn) return;
+        if (
+          !(await api.confirmAction(
+            'Sign out of ChatGPT?',
+            'This disconnects ChatGPT for this office.',
+            'Sign out',
+          )) ||
+          !live()
+        )
+          return;
+        loginGeneration++;
+        codex = (await post('setup/login', { action: 'logout' })).codex;
+        if (!live()) return;
+        await api.refresh(true);
+        if (!live()) return;
+        scan = null;
+        welcome();
+        return scanOffice();
+      case 'chatgpt':
+        if (!owner || !codex) return;
         if (codex.signedIn) {
-          if (!(await allowHosted())) return;
           modelForm('codex');
-          return discover();
+          if (!api.current().localOnly) return discover();
+          return;
+        }
+        if (codex.browser && !loopback()) {
+          display(
+            'sign-in',
+            h`${title('Sign in on your office computer', 'Open Agency on the computer running this office to sign in with ChatGPT.')}
+            ${button('back', 'Other connections', 'linkish', 'left')}`,
+          );
+          return;
+        }
+        if (codex.available && !['apikey', 'other'].includes(codex.method) && api.current().localOnly) {
+          display(
+            'sign-in',
+            h`${title('Sign in with ChatGPT', 'OpenAI will ask you to approve this connection.')}
+            ${permission()}${button('back', 'Back', 'linkish', 'left')}`,
+          );
+          return;
         }
         if (
           codex.available &&
           !['apikey', 'other'].includes(codex.method) &&
           !['starting', 'pending'].includes(codex.state)
         ) {
+          loginGeneration++;
           feedback('Starting sign-in…');
           codex = (await post('setup/login', { action: 'start' })).codex;
+          if (!live()) return;
+          const url =
+            codex.browser && loopback() && !codex.userCode && browserSignInLink(codex.verificationUri);
+          if (url && codex.state === 'pending') window.open(url, '_blank', 'noopener,noreferrer');
         }
         if (live()) signInPage();
         return;
@@ -1338,7 +2019,8 @@ export function startSetup(api, initial) {
         return status();
       case 'cancel-login':
         clearTimeout(poll);
-        if (codex.state === 'starting' || codex.userCode) {
+        loginGeneration++;
+        if (codex.state === 'starting' || codex.userCode || (codex.browser && codex.verificationUri)) {
           codex = (await post('setup/login', { action: 'cancel' })).codex;
         }
         return welcome();
@@ -1355,16 +2037,15 @@ export function startSetup(api, initial) {
         void scanOffice();
         return;
       case 'open-service':
-        if (!source || !owner) return;
-        modelForm(source.provider, source);
-        if (source.configured || source.method === 'local') return discover();
-        return;
+        return openProvider(source);
       case 'provider':
         return modelForm('responses');
       case 'local':
         modelForm('ollama');
         return discover();
       case 'manual':
+        cancelLookup();
+        feedback('');
         return modelOptions(true);
       case 'discover':
         return discover();
@@ -1388,8 +2069,8 @@ export function startSetup(api, initial) {
         return micTest();
       case 'preview':
         return previewVoice();
-      case 'load-voices':
-        return loadVoices();
+      case 'legacy-voice':
+        return connectVoice(true);
       case 'connect-voice':
         return connectVoice();
       case 'finish':
@@ -1416,7 +2097,10 @@ export function startSetup(api, initial) {
     'voiceschanged',
     () => {
       if (!live()) return;
-      if (stage === 'welcome') txt('#setup-counts', scanCounts(), panel);
+      if (stage === 'welcome') {
+        txt('#setup-counts', scanCounts(), panel);
+        drawRecommendation();
+      }
       if (stage === 'voice' && $('#setup-all-voices', panel)) {
         const value = fieldValue('setup-voice');
         drawVoices(value || preferredVoice(entry), Boolean(value));
@@ -1428,6 +2112,15 @@ export function startSetup(api, initial) {
   welcome();
   if (owner) {
     if (!initial?.codex) void status();
+    void get('voice/settings')
+      .then((settings) => {
+        if (!live() || stage !== 'welcome' || prefs) return;
+        prefs = settings;
+        drawRecommendation();
+      })
+      .catch(() => {
+        // Device speech is still available on an older office.
+      });
   }
 }
 
@@ -1444,6 +2137,18 @@ export function inviteDevice(api) {
     <p>Create a one-use link for a device you own on the same network. Anyone who uses it gets full owner access to your rooms, settings and decisions.</p>
     <form class="stack">
       ${field('device-name', 'Device name', 'My device', { required: true, placeholder: 'My phone' })}
+      <details class="setup-advanced"><summary>Choose a network</summary>
+        ${select(
+          'device-network',
+          'Connection',
+          [
+            ['', 'Automatic · private network or Wi-Fi'],
+            ['vpn', 'VPN only'],
+            ['lan', 'Same local network only'],
+          ],
+          '',
+        )}
+      </details>
       <small>The link expires in five minutes. Use Pair a device to share only selected rooms.</small>
       <button type="submit" class="btn solid">Create owner link ${icon('arrow', 17)}</button>
     </form>
@@ -1468,7 +2173,8 @@ export function inviteDevice(api) {
       send.disabled = true;
       issue('');
       try {
-        const invitation = await api.post('setup/invite', { name }, signal);
+        const network = $('[name=device-network]', root).value;
+        const invitation = await api.post('setup/invite', { name, ...(network && { network }) }, signal);
         if (signal.aborted || !api.root.open) return;
         const validFor = Math.min(Date.parse(invitation.expires) - Date.now(), 5 * 60 * 1000);
         if (!/^agency:\/\/connect#[A-Za-z0-9_-]+$/.test(invitation.link) || !(validFor > 0))

@@ -43,7 +43,10 @@ func between(v *float64, low, high float64) bool { return v == nil || (*v >= low
 
 func (o Options) valid(provider string) bool {
 	m, ok := voiceModels[provider]
-	if !ok || (o.Model != "" && !slices.Contains(m, o.Model)) {
+	// Account-specific versions remain readable after a restart. New choices
+	// are checked against the latest catalog before changing the preference.
+	dynamic := provider == "elevenlabs" && ident.MatchString(o.Model)
+	if !ok || (o.Model != "" && !dynamic && !slices.Contains(m, o.Model)) {
 		return false
 	}
 	if provider == "openai" && o.Speed != nil {
@@ -134,10 +137,10 @@ func (s *Service) preferencesFor(ctx context.Context) Preferences {
 
 func (s *Service) getSettings(w http.ResponseWriter, r *http.Request) {
 	local := s.localOnly(r.Context())
-	stt := whisperAvailable()
-	tts := localTTS() != ""
+	stt := whisperAvailable() || s.hasLocalSpeech()
+	tts := localTTS() != "" || s.hasLocalSpeech()
 	ps := []Provider{
-		{ID: "local", Name: "On this host", Ready: stt || tts, Configured: stt || tts, STT: stt, TTS: tts, Streaming: stt, Models: voiceModels["local"], Detail: "Host speech synthesis and whisper.cpp. Device speech stays with your client."},
+		{ID: "local", Name: "On this host", Ready: stt || tts, Configured: stt || tts, STT: stt, TTS: tts, Streaming: stt, Models: voiceModels["local"], Detail: "Use local recognition and speech where available. Device voices stay on this device."},
 		{ID: "elevenlabs", Name: "ElevenLabs", STT: true, TTS: true, Design: true, Streaming: true, Models: voiceModels["elevenlabs"], Detail: "Scribe realtime recognition and streaming speech. Stability and similarity are model dependent."},
 		{ID: "fish", Name: "Fish Audio", STT: true, TTS: true, Design: true, Streaming: true, Models: voiceModels["fish"], Detail: "Streaming recognition, character voices and voice design. Temperature and sampling controls."},
 		{ID: "openai", Name: "OpenAI", STT: true, TTS: true, Streaming: true, Models: voiceModels["openai"], Detail: "Recorded transcription and Realtime voice playback. Uses an API key separately from ChatGPT sign-in."},
@@ -145,6 +148,9 @@ func (s *Service) getSettings(w http.ResponseWriter, r *http.Request) {
 	for i := 1; i < len(ps); i++ {
 		ps[i].Configured = !s.deviceRestricted(r.Context()) && s.key(ps[i].ID) != ""
 		ps[i].Ready = ps[i].Configured && !local
+		if ps[i].Ready {
+			ps[i].Models = s.modelsFor(ps[i].ID)
+		}
 	}
 	write(w, 200, struct {
 		Preferences
@@ -171,6 +177,7 @@ func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "provide both agent and assigned")
 		return
 	}
+	allowed := s.modelsFor("elevenlabs")
 	s.mu.Lock()
 	p := s.prefs
 	p.Options = maps.Clone(p.Options)
@@ -203,6 +210,11 @@ func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request) {
 		p.Voice = *in.Voice
 	}
 	for k, o := range in.Options {
+		if k == "elevenlabs" && o.Model != "" && o.Model != p.Options[k].Model && !slices.Contains(allowed, o.Model) {
+			s.mu.Unlock()
+			fail(w, 400, "Select a speech version returned by this account.")
+			return
+		}
 		if o.Model == "" {
 			o.Model = p.Options[k].Model
 		}
@@ -233,6 +245,10 @@ func (s *Service) putKey(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, ok := voiceModels[in.Provider]; !ok || in.Provider == "local" || in.Key == nil || len(*in.Key) > 8192 || strings.ContainsAny(*in.Key, "\r\n\x00") {
 		fail(w, 400, "provide a supported provider and a valid key")
+		return
+	}
+	if strings.HasPrefix(strings.TrimSpace(*in.Key), "abl_") {
+		fail(w, 400, "Choose Refuseless under models for this key.")
 		return
 	}
 	if s.cb.StoreKey == nil || s.cb.StoreKey(in.Provider, strings.TrimSpace(*in.Key)) != nil {

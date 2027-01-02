@@ -21,7 +21,7 @@ for unit in agency-edge agency-studio; do
   fi
 done
 systemctl daemon-reload
-rm -f -- /etc/agency-studio/Caddyfile /opt/agency-studio/{agency,caddy,provisioned,remove.sh}
+rm -f -- /etc/agency-studio/ready /etc/agency-studio/Caddyfile /opt/agency-studio/{agency,caddy,provisioned,connect,remove.sh}
 rmdir /opt/agency-studio 2>/dev/null || :
 echo 'Removed the services. Private office, keys, certificates and host billing remain.'
 echo 'Review /var/lib/agency-studio, /var/lib/agency-edge and /etc/agency-studio before decommissioning.'

@@ -1,10 +1,22 @@
 # Agency for Mac, iPhone and iPad
 
-The Apple app connects to the Studio office on the selected host. A native Mac target and a universal iPhone and iPad target share the same routing and room permissions. Each window owns its draft and its place in the run. The Mac also has a separate local IPC window for the original office.
-
 ## First launch
 
-[Set up the office](STUDIO_SETUP.md) on any device. The packaged Mac app starts an authenticated, loopback-only process. The mobile build runs the office inside the app and stores its provider credentials under a Keychain-protected key. The office on your first device remains authoritative when you use a one-use invitation on another device.
+Open **Agency** on your Mac or your approved iPhone or iPad. This release candidate targets macOS, iOS and iPadOS 27. On iPhone or iPad, use a [private development installation](#install-on-an-approved-development-device) on an approved device. Public mobile distribution is pending.
+
+1. **Choose your office.** If you already have one, tap **Link an existing office** and use its [one-use invitation](STUDIO_SETUP.md#bring-a-second-device). To start here, let setup check the device. The packaged Mac app starts its own office. A full mobile build runs it inside the app with a Keychain-protected key.
+2. **Choose a local model.** If offered, tap **Start with Apple Intelligence**. Agency uses Apple’s on-device Foundation Models framework. If it is unavailable, choose another ready model with **Start for free**, or review the size next to **Download and start**. Expand **Other free models** for [the full list](STUDIO_SETUP.md#choose-a-download).
+3. **Keep Agency open.** Check progress, then wait for the model to finish loading. If a transfer stops, select the same download and use **Resume download**. Use **Check again** after changing device settings.
+4. **Write a brief.** Choose **Director**, type a request and press **Go**. Read the answer and use **Copy** or **Share** if you choose. The details below it show who worked on the brief and what happened.
+5. **Repeat only what you choose.** On a completed assignment, **Keep doing this** lets you revise the ongoing instructions. Choose **Only when I ask** or review an automatic schedule. [Manage repeats](STUDIO_OPERATIONS.md#keep-doing-this) in **Settings → Schedules and triggers**. A suspended app cannot keep running assignments.
+
+## Accounts, voice and access
+
+Return through **Settings → Set up models and voice**. **Continue with ChatGPT** opens an OpenAI approval on eligible local offices. Installing ChatGPT alone leaves Agency unconnected. On a linked office, complete a new local sign-in on its host. You can also choose an existing account, connect a provider or open **Advanced** for manual settings. Select **Refuseless** before pasting an `abl_` key. [Check the model and any possible charge](STUDIO_SETUP.md#connect-an-account) before testing.
+
+Select **Choose a voice** for an Apple voice or a connected library. Use **Settings → Voices and playback** for favorites, assignments and speech settings. [Check recognition and playback](STUDIO_VOICE.md) separately. **Save and talk** opens the microphone. For private typing, open the Director controls instead.
+
+Owners can open **Contact Desk** under Settings or **Advanced** to [try a sandbox message](STUDIO_CONTACT.md). **Keep working while I’m away** offers [private access and hosting](STUDIO_HOSTING.md). Preparing instructions leaves your current office in place.
 
 ## Take the desk with you
 
@@ -14,40 +26,13 @@ The picture button between the phone and **Go** lets you switch views, pause sce
 
 The five new location images are original AI-generated interpretations. Metal projects the artwork onto a depth mesh with a virtual camera. Reduce Motion and Low Power Mode stop the camera and ambient effects.
 
-Tap the notebook beside Refresh for **Field Notes**. Choose an episode outline, shot list, written guide or sponsor update. Review the suggested team and make an editable brief. If you already have a brief, you can add to it or replace it. Nothing is sent until you press **Go**. Notes live in memory for the current office, room and window. Save important notes elsewhere before switching rooms or closing the app.
+### Field Notes
+
+Tap the notebook beside Refresh for **Field Notes**. Write a note, or choose a photo if Apple Intelligence with vision, Qwen3.5 0.8B or Liquid LFM3 Omni 2B is available as the default model on this device. With Omni, you can also choose a recording of English speech up to 30 seconds. Tap **Read on this device** or **Transcribe on this device**, check the wording and tap **Add to field notes**. The local media reader requires owner access to the office running on this device.
+
+Choose an episode outline, shot list, written guide or sponsor update. Review the suggested team and tap **Make brief**. If you already have a brief, you can add to it or replace it. The brief stays editable until you press **Go**. Notes live in memory for the current office, room and window. Save important notes elsewhere before switching rooms or closing the app.
 
 The mobile app provides **Open Field Notes** and **Choose Office View** in Apple Shortcuts. Neither action sends a brief or starts a call. A local handset call uses an available, unmetered local model. If the current route needs confirmation, **Use local for this call** switches just that conversation. Tap the phone to begin.
-
-## Reproduce a build
-
-Use Xcode 27 or later with matching SDKs. Both shared schemes and the Swift package require macOS 27 or iOS and iPadOS 27. The app uses native glass controls, adaptive tabs, system typography, toolbar visibility priorities and a paired day and night backdrop. There are no external Swift dependencies.
-
-Create a writable build directory with enough disk space and set OUTPUT to its absolute path. From the repository root, run the two commands independently.
-
-```sh
-cd desktop/Agency
-Scripts/build-apple "$OUTPUT" mac
-Scripts/build-apple "$OUTPUT" mobile
-```
-
-The mobile script requires Go with cgo and the iPhoneOS SDK. It builds a static library from clients/embedded unless AGENCY_MOBILE_LIB_DIR points to an existing build. The device project can also run as a remote client without that library. For a locally signed Mac development package, first build the command-line executable as described in [release checks](STUDIO_RELEASE.md). Then run the following from the repository root with explicit local signing authority.
-
-    scripts/package-studio-mac --local-adhoc ./agency ./agency "$OUTPUT/mac/Agency.app" "$OUTPUT/Agency-Mac.zip"
-
-The packaging step seals the bundle, checks its helper, verifies the unpacked archive and rejects a linker-only signature. It does not notarize or distribute software.
-
-The script directs derived data and object caches to the selected volume and disables Xcode signing. The device build contains both iPhone and iPad families. It requires a valid approved development profile and signature before installation. For a simulator build, run the same command with simulator on a Mac where the matching runtime is already present.
-
-If you add Swift source files, regenerate Agency.xcodeproj with XcodeGen from project.yml. Run Scripts/wire.py when the Go Studio types change. The original Agency initial in Artwork/Mark.svg is also the first letter of the Agency Signature wordmark. The custom font and its SIL Open Font License are bundled together. Registration is private to this app process. Scripts/icons.sh uses librsvg to rebuild the checked-in icon catalogs. Xcode does not need either generator for a normal build.
-
-## Build on a constrained host
-
-The normal Xcode build compiles the app icons from the checked-in catalog. If the asset compiler cannot create its temporary directory, an inspector can build an arm64 development candidate directly from current Swift source using the same SDK. This requires an existing, trusted Agency icon compilation from the matching catalog. Set ICONS to its resource directory, HASHES to a reviewed JSON manifest with mac and mobile keys, each mapping the expected icon filenames to SHA-256 digests. The Mac set contains AppIcon.icns. The device set contains AppIcon60x60@2x.png and AppIcon76x76@2x~ipad.png. Include Assets.car in each manifest only if the compiled catalog matches those same icons. Without the catalog, the script embeds verified standalone files, omits CFBundleIconName and declares the icon filenames directly. Standalone inspection bundles must never mix a new icon with an older catalog.
-
-    python3 -B Scripts/build-direct-apple "$OUTPUT" mac "$MAC_ICONS" "$HASHES"
-    python3 -B Scripts/build-direct-apple "$OUTPUT" mobile "$IOS_ICONS" "$HASHES"
-
-Each target needs an unused output subdirectory. The builder validates the catalog digests, compiles all app source against SDK 27, writes fresh bundle metadata and copies only those icon files and the five backgrounds, Agency Signature font and its license. A standalone-icon build is only for local inspection. iOS distribution requires the complete Xcode build, current icon catalog, signing and distribution approval. The adjacent direct-build.json records sources, platform and file digests. No prebuilt executable, developer identity, key or profile is imported. This is an inspection build. Use the Xcode path and the approved development profile for device installation.
 
 ## The native work surface
 
@@ -88,15 +73,50 @@ A Mac can also launch with AGENCY_STUDIO_URL, AGENCY_STUDIO_TOKEN and optionally
 - Decision notifications are generated by the connected client. Reopening the app retrieves the authorized snapshot and checks for changes. No remote push infrastructure is bundled.
 - Mac shortcuts include ⌘⇧N for a brief, ⌘⇧D for Director, ⌘R to refresh, ⌘1–5 for sections, ⌘⇧J for the review window and ⌘⇧I for the legacy IPC monitor. The latter uses AGENCY_ORG_ID and AGENCY_BASE_DIR for its Unix socket.
 
+## Reproduce a build
+
+These instructions are for developers. For a private device installation, see [the signing steps](#install-on-an-approved-development-device). Use Xcode 27 or later with matching SDKs. Both shared schemes and the Swift package require macOS 27 or iOS and iPadOS 27. The app uses native glass controls, adaptive tabs, system typography, toolbar visibility priorities and a paired day and night backdrop. There are no external Swift dependencies.
+
+Create a writable build directory with enough disk space and set OUTPUT to its absolute path. From the folder containing `go.mod`, enter the Apple project and build the targets you need.
+
+```sh
+cd desktop/Agency
+Scripts/build-apple "$OUTPUT" mac
+Scripts/build-apple "$OUTPUT" mobile
+```
+
+The mobile script requires Go 1.24 or later with cgo, CMake, Ninja and the iPhoneOS SDK. It fetches a pinned llama.cpp archive, verifies it and links its CPU runtime and media encoders into the embedded office. It builds a static library from clients/embedded unless AGENCY_MOBILE_LIB_DIR points to an existing build. The device project can also run as a remote client without that library.
+
+For a Mac development package with local downloads, follow the [local engine build](STUDIO_OPERATIONS.md#local-installation-and-upgrade) through the Go build step. Use a verified signed helper. From the folder containing `go.mod`, the following command creates a local ad hoc archive.
+
+    scripts/package-studio-mac --local-adhoc "$OUTPUT/agency" "$OUTPUT/agency" "$OUTPUT/mac/Agency.app" "$OUTPUT/Agency-Mac.zip"
+
+The packaging step seals the bundle, checks its helper, verifies the unpacked archive and rejects a linker-only signature. It does not notarize or distribute software.
+
+The script directs derived data and object caches to the selected volume and disables Xcode signing. The device build contains both iPhone and iPad families. It requires a valid approved development profile and signature before installation. For a simulator build, run the same command with simulator on a Mac where the matching runtime is already present.
+
+If you add Swift source files, regenerate Agency.xcodeproj with XcodeGen from project.yml. Run Scripts/wire.py when the Go Studio types change. The original Agency initial in Artwork/Mark.svg is also the first letter of the Agency Signature wordmark. The custom font and its SIL Open Font License are bundled together. Registration is private to this app process. Scripts/icons.sh uses librsvg to rebuild the checked-in icon catalogs. Xcode does not need either generator for a normal build.
+
+## Build on a constrained host
+
+The normal Xcode build compiles the app icons from the checked-in catalog. If the asset compiler cannot create its temporary directory, an inspector can build an arm64 development candidate directly from current Swift source using the same SDK. This requires an existing, trusted Agency icon compilation from the matching catalog. Set `MAC_ICONS` and `IOS_ICONS` to their corresponding resource directories and `HASHES` to a reviewed JSON manifest with mac and mobile keys, each mapping the expected icon filenames to SHA-256 digests. The Mac set contains AppIcon.icns. The device set contains AppIcon60x60@2x.png and AppIcon76x76@2x~ipad.png. Include Assets.car in each manifest only if the compiled catalog matches those same icons. Without the catalog, the script embeds verified standalone files, omits CFBundleIconName and declares the icon filenames directly. Standalone inspection bundles must never mix a new icon with an older catalog.
+
+    python3 -B Scripts/build-direct-apple "$OUTPUT" mac "$MAC_ICONS" "$HASHES"
+    python3 -B Scripts/build-direct-apple "$OUTPUT" mobile "$IOS_ICONS" "$HASHES"
+
+Run the commands above from `desktop/Agency`. Each target needs an unused output subdirectory. The builder validates the catalog digests, compiles all app source against SDK 27, writes fresh bundle metadata and copies only those icon files and the five backgrounds, Agency Signature font and its license. A standalone-icon build is only for local inspection. iOS distribution requires the complete Xcode build, current icon catalog, signing and distribution approval. The adjacent direct-build.json records sources, platform and file digests. No prebuilt executable, developer identity, key or profile is imported. This is an inspection build. Use the Xcode path and the approved development profile for device installation.
+
 ## Verify
 
-Run swift test in desktop/Agency for portable unit checks. To include a read-only connection probe, set AGENCY_TEST_ORIGIN and AGENCY_TEST_TOKEN_FILE to the office origin and a private token file. Use AGENCY_TEST_PIN for private HTTPS. The live check verifies the visible roster, graph, conditional snapshot, voice provider capabilities and any available artifact digest. It deliberately does not request inference, voice synthesis, access changes or publishing.
+On a Mac, separate runtime checks produced an Apple on-device answer and a distinct follow-up, read a synthetic photo using Apple and Omni, and transcribed and synthesized test audio with a verified Omni pack. A sandbox Contact Desk check exercised approval, delivery recording and revocation. These checks leave actual device recording, hosted provider approval, installation and physical iPad interactions to be verified on the target.
+
+Run `swift test` in `desktop/Agency` for portable unit checks. To include a read-only connection probe, set AGENCY_TEST_ORIGIN and AGENCY_TEST_TOKEN_FILE to the office origin and a private token file. Use AGENCY_TEST_PIN for private HTTPS. The live check verifies the visible roster, graph, conditional snapshot, voice provider capabilities and any available artifact digest. It deliberately does not request inference, voice synthesis, access changes or publishing.
 
 An Xcode archive, a successful compile, a paired-device listing and a launch are separate results. Confirm the device can open the named host and submit a room-scoped job before claiming a physical handoff. Test the real microphone, interruptions, background and foreground transition, keyboard, VoiceOver, larger text and both appearances on the specific destination.
 
 ## Install on an approved development device
 
-An unsigned iOS bundle cannot be installed. In Xcode, use an existing authorized development identity and a profile that covers this app, the account and the device. The project uses xyz.etellis.agency.studio. The installation helper accepts a signed mobile app and the exact approved CoreDevice identifier. It checks the bundle, code signature and profile type before attempting installation and launch.
+This path is for a private development installation. An unsigned iOS bundle cannot be installed. In Xcode, use an existing authorized development identity and a profile that covers this app, the account and the device. The project uses xyz.etellis.agency.studio. From `desktop/Agency`, the installation helper accepts a signed mobile app and the exact approved CoreDevice identifier. It checks the bundle, code signature and profile type before attempting installation and launch.
 
 ```sh
 Scripts/install-signed-mobile "$DEVICE_IDENTIFIER" "$SIGNED_APP"

@@ -1,5 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 struct MissingItem: View {
     var noun = "Item"
@@ -41,11 +46,22 @@ enum RunEdit: String, Identifiable {
     }
 }
 
+extension Job {
+    func showsAnswerFirst(team: Preset?) -> Bool {
+        guard status == "done", result.nonempty != nil else { return false }
+        if let team, !team.people.isEmpty { return team.people.count == 1 }
+        return preset == "director" || preset == "solo"
+    }
+}
+
 struct RunDetail: View {
     @Environment(Studio.self) private var studio
     @Environment(Desk.self) private var desk
     @Environment(\.studioInk) private var ink
     @State private var expandedBrief = false
+    @State private var showTrace = false
+    @State private var copied = false
+    private var answerFirst: Bool { job.showsAnswerFirst(team:team) }
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceTransparency) private var opaque
     #if os(iOS)
@@ -57,6 +73,19 @@ struct RunDetail: View {
     private var compact: Bool { false }
     #endif
     @State private var editing: RunEdit?
+    @State private var continuation: WakeSchedule?
+    @State private var approvedSource: String?
+    private var sourceIdentity: String {
+        "\(studio.zone)-\(job.id)-\(job.status)-\(job.revision)-\(studio.owner)-\(events.last?.id ?? "")"
+    }
+    private var canContinue: Bool {
+        let author = job.owner == "owner" || studio.state.devices.contains { $0.id == job.owner && $0.owner && !$0.revoked }
+        return author && approvedSource == sourceIdentity && studio.owner && job.status == "done"
+            && job.transferTo?.nonempty == nil && job.transferID?.nonempty == nil
+    }
+    private var continuationLabel: String {
+        studio.state.schedules.contains { $0.sourceJob == job.id } ? "Edit this schedule" : "Keep doing this"
+    }
     @State private var confirmCancel = false
     @State private var eventFilter = ""
     @State private var showAll = false
@@ -94,21 +123,25 @@ struct RunDetail: View {
                 if let division = bounds.workspaceDivision, let team {
                     dividedRun(Trace(team, events), division: division)
                 } else {
-                ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    masthead(layout.arrangement == .linked)
-                    if let team {
-                        instruments(Trace(team, events), layout: layout)
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:20) {
+                            masthead(layout.arrangement == .linked)
+                            if answerFirst {
+                                answer
+                                traceDisclosure(layout:layout)
+                                summary
+                            } else {
+                                if let team { instruments(Trace(team,events),layout:layout) }
+                                Divider()
+                                summary
+                                receipts
+                            }
+                        }
+                        .frame(maxWidth:1290,alignment:.leading)
+                        .padding(.horizontal,layout.margin)
+                        .padding(.top,layout.short ? 12 : 23).padding(.bottom,48)
+                        .frame(maxWidth:.infinity)
                     }
-                    Divider()
-                    summary
-                    receipts
-                }
-                .frame(maxWidth: 1290, alignment: .leading)
-                .padding(.horizontal, layout.margin)
-                .padding(.top, layout.short ? 12 : 23).padding(.bottom, 48)
-                .frame(maxWidth: .infinity)
-            }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -120,12 +153,27 @@ struct RunDetail: View {
             }
         }
         .navigationTitle(team?.name ?? "Assignment").inlineTitle()
+        .onChange(of:showTrace) { if !showTrace && answerFirst { cursor.playing = false } }
+        .task(id:copied) {
+            guard copied else { return }
+            try? await Task.sleep(for:.seconds(2))
+            if !Task.isCancelled { copied = false }
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Use this team", systemImage: "person.2.badge.plus") { editing = .reuse }
                     .disabled(!studio.owner)
             }.visibilityPriority(.high)
         }
+        .task(id:sourceIdentity) {
+            guard studio.owner, job.status == "done", job.guestOnly != true,
+                  job.source?.hasPrefix("schedule/") != true, let api = studio.api else { return }
+            let source = sourceIdentity
+            let allowed = (try? await api.canContinue(job)) == true
+            guard !Task.isCancelled, source == sourceIdentity else { return }
+            approvedSource = allowed ? source : nil
+        }
+        .sheet(item:$continuation) { schedule in ScheduleEditor(initial:schedule).editorSheet() }
         .sheet(item: $editing) { edit in
             RunEditor(job: job, edit: edit, cause: current).editorSheet()
         }
@@ -192,6 +240,54 @@ struct RunDetail: View {
         }
     }
 
+    private var answer: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text(verbatim:job.result).font(.body).lineSpacing(4).foregroundStyle(ink.ink)
+                .fixedSize(horizontal:false,vertical:true).textSelection(.enabled).privacySensitive()
+                .accessibilityIdentifier("assignment-answer")
+            let arrangement = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment:.leading,spacing:10)) : AnyLayout(HStackLayout(spacing:12))
+            arrangement {
+                Button(copied ? "Copied" : "Copy",systemImage:copied ? "checkmark" : "doc.on.doc") {
+                    #if os(macOS)
+                    NSPasteboard.general.clearContents()
+                    copied = NSPasteboard.general.setString(job.result,forType:.string)
+                    #else
+                    UIPasteboard.general.setItems([[UTType.plainText.identifier:job.result]],options:[.localOnly:true])
+                    copied = true
+                    #endif
+                }
+                ShareLink(item:job.result) { Label("Share",systemImage:"square.and.arrow.up") }
+            }.buttonStyle(.bordered).controlSize(.large)
+            if canContinue { continueButton }
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    private var continueButton: some View {
+        Button(continuationLabel,systemImage:"repeat") {
+            continuation = .continuing(job,in:studio.state)
+        }.buttonStyle(.glass).controlSize(.large).disabled(!studio.canSubmit)
+    }
+
+    private func traceDisclosure(layout: InstrumentLayout?) -> some View {
+        DisclosureGroup("How it happened",isExpanded:$showTrace) {
+            if showTrace {
+                VStack(alignment:.leading,spacing:16) {
+                    if let team {
+                        let trace = Trace(team,events)
+                        if let layout { instruments(trace,layout:layout) }
+                        else {
+                            TeamMap(trace:trace,event:current,roleID:$cursor.roleID,condensed:true)
+                            playhead
+                            WovenTimeline(trace:trace,cursor:frame,condensed:true)
+                        }
+                    }
+                    receipts
+                }.padding(.top,12)
+            }
+        }
+    }
+
     private var summary: some View {
         VStack(alignment: .leading, spacing: 20) {
             ForEach(studio.state.decisions(in: job.id).filter { $0.status == "pending" }) { item in
@@ -217,11 +313,11 @@ struct RunDetail: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 9)
             }
-            if !job.result.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
+            if !answerFirst {
+                if !job.result.isEmpty {
                     Text("Result").font(.headline).foregroundStyle(ink.verified)
-                    Text(job.result).textSelection(.enabled)
-                }
+                    answer
+                } else if canContinue { continueButton }
             }
             if !job.artifacts.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
@@ -272,6 +368,9 @@ struct RunDetail: View {
                 }
                 Button("Switch model",systemImage:"arrow.triangle.swap") { editing = .swap }
             }
+            if canContinue {
+                Button(continuationLabel,systemImage:"repeat") { continuation = .continuing(job,in:studio.state) }
+            }
             Button("Branch",systemImage:"arrow.triangle.branch") { editing = .branch }
             Button("Save team",systemImage:"person.2") { editing = .reuse }.disabled(!studio.owner)
             if !choices.isEmpty {
@@ -298,17 +397,23 @@ struct RunDetail: View {
             ScrollView {
                 VStack(alignment:.leading, spacing:14) {
                     masthead(false)
-                    TeamMap(trace: trace, event: current, roleID: $cursor.roleID, condensed: true)
+                    if answerFirst { answer }
+                    else { TeamMap(trace:trace,event:current,roleID:$cursor.roleID,condensed:true) }
                 }.padding(14)
             }
             .frame(width: division.first.width, height: division.first.height)
             ScrollView {
                 VStack(alignment:.leading, spacing:16) {
-                    playhead
-                    WovenTimeline(trace: trace, cursor: frame, condensed: true)
-                    Divider()
-                    summary
-                    receipts
+                    if answerFirst {
+                        traceDisclosure(layout:nil)
+                        summary
+                    } else {
+                        playhead
+                        WovenTimeline(trace:trace,cursor:frame,condensed:true)
+                        Divider()
+                        summary
+                        receipts
+                    }
                 }.padding(14)
             }
             .frame(width: division.second.width, height: division.second.height)

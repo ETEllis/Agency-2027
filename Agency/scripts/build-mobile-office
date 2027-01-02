@@ -7,6 +7,17 @@ target="$1";out="$2"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 export CGO_ENABLED=1 GOARCH=arm64
+# Set AGENCY_ENGINE_DIR to the shared engine output to reuse the same
+# verified sources across Apple and Android. Keep large files out of git.
+engineDir="${AGENCY_ENGINE_DIR:-$out/engine}"
+mkdir -p "$engineDir"
+engineDir="$(cd "$engineDir" && pwd)"
+engine() {
+    if [[ ! -f "$engineDir/runtime/$1/lib/libmtmd.a" ]]; then
+        scripts/build-local-engine "$1" "$engineDir"
+    fi
+    source scripts/local-engine-env "$1" "$engineDir"
+}
 case "$target" in
   ios)
     export GOOS=ios
@@ -14,7 +25,12 @@ case "$target" in
     sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
     export CGO_CFLAGS="-isysroot $sdk -target arm64-apple-ios27.0 -O2"
     export CGO_LDFLAGS="-isysroot $sdk -target arm64-apple-ios27.0 -framework CoreFoundation -framework Security"
-    go build -buildmode=c-archive -buildvcs=false -trimpath -ldflags="-s -w" -o "$out/libagencyoffice.a" ./clients/embedded
+    engine ios
+    go build -tags agencyllama -buildmode=c-archive -buildvcs=false -trimpath -ldflags="-s -w" -o "$out/libagencyoffice.a" ./clients/embedded
+    # A Go archive contains its bridge objects. The final Apple app also
+    # needs the vendor archives and the C++ runtime (linked by build-apple).
+    xcrun libtool -static -o "$out/combined.a" "$out/libagencyoffice.a" "$engineDir/runtime/ios/lib/"*.a
+    mv "$out/combined.a" "$out/libagencyoffice.a"
     ;;
   android)
     export GOOS=android
@@ -27,7 +43,8 @@ case "$target" in
     export CC="$arch-linux-android29-clang"
     export CGO_LDFLAGS="-Wl,-z,max-page-size=16384"
     mkdir -p "$out/$abi"
-    go build -buildmode=c-shared -buildvcs=false -trimpath -ldflags="-s -w" -o "$out/$abi/libagencyoffice.so" ./clients/embedded
+    engine "$abi"
+    go build -tags agencyllama -buildmode=c-shared -buildvcs=false -trimpath -ldflags="-s -w" -o "$out/$abi/libagencyoffice.so" ./clients/embedded
     ;;
   *) echo "Choose ios or android and an output directory." >&2; exit 2;;
 esac

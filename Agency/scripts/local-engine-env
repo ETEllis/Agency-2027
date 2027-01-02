@@ -1,0 +1,17 @@
+# Source this file with the SDK target and the directory used by build-local-engine.
+# shellcheck shell=bash
+engine="$2/runtime/$1"
+test -s "$engine/lib/libllama.a" || { echo "Build the $1 local runtime first." >&2;return 1; }
+cc_root="$(cd "$engine" && pwd)"
+if [[ "$cc_root" == *" "* && "$(uname)" == Darwin ]]; then
+    cc_root="/.vol/$(stat -f %d "$engine")/$(stat -f %i "$engine")"
+fi
+test -f "$cc_root/include/llama.h" || { echo "The compiler requires an accessible engine directory." >&2;return 1; }
+export CGO_ENABLED=1
+export CGO_CFLAGS="${CGO_CFLAGS:-} -I$cc_root/include"
+export CGO_LDFLAGS="${CGO_LDFLAGS:-} -L$cc_root/lib -lmtmd -lvendor-hash -lvendor-wuffs -lllama -lggml -lggml-cpu -lggml-base"
+case "$1" in
+    mac|ios) export CGO_LDFLAGS="$CGO_LDFLAGS -lc++" ;;
+    linux) export CGO_LDFLAGS="$CGO_LDFLAGS -lstdc++ -lm -ldl -lpthread" ;;
+    *) export CGO_LDFLAGS="$CGO_LDFLAGS -lc++_static -lc++abi -llog -landroid -lm" ;;
+esac
